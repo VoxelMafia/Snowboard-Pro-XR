@@ -1,0 +1,7323 @@
+{
+ "round": 11,
+ "places": {
+  "flicker/shower-riding": {
+   "looks": 11,
+   "at": 1798472770088,
+   "ms": 127808,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "flicker/powder-back": {
+   "looks": 10,
+   "at": 1798472605630,
+   "ms": 215283,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "flicker/powder-ahead": {
+   "looks": 10,
+   "at": 1798472824356,
+   "ms": 253877,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "flicker/powder-left": {
+   "looks": 11,
+   "at": 1798472917861,
+   "ms": 136598,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "flicker/start-first": {
+   "looks": 10,
+   "at": 1798462235472,
+   "ms": 203184,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "flicker/night": {
+   "looks": 10,
+   "at": 1798472823800,
+   "ms": 218170,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "flicker/quest": {
+   "looks": 11,
+   "at": 1798472935686,
+   "ms": 111330,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "flicker/clear-riding": {
+   "looks": 11,
+   "at": 1798472459834,
+   "ms": 163313,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "flicker/quest-first": {
+   "looks": 11,
+   "at": 1798472360789,
+   "ms": 142919,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "flicker/dusk": {
+   "looks": 10,
+   "at": 1798472390347,
+   "ms": 184782,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "flicker/forest-first": {
+   "looks": 10,
+   "at": 1798473013311,
+   "ms": 280894,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face0-km09-trick": {
+   "looks": 1,
+   "at": 1798373606039,
+   "ms": 14781,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face1-km08-careful": {
+   "looks": 2,
+   "at": 1798462204643,
+   "ms": 10247,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km06-trick": {
+   "looks": 1,
+   "at": 1798373621500,
+   "ms": 13023,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face0-km06-clumsy": {
+   "looks": 1,
+   "at": 1798373622180,
+   "ms": 16141,
+   "build": "7ed79a3",
+   "keys": [
+    "rides/stop-lift"
+   ]
+  },
+  "rides/face1-km05-careful": {
+   "looks": 1,
+   "at": 1798373635612,
+   "ms": 14111,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face2-km01-trick": {
+   "looks": 1,
+   "at": 1798373637236,
+   "ms": 15056,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face1-km04-straight": {
+   "looks": 2,
+   "at": 1798462235752,
+   "ms": 13938,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km10-tunnels": {
+   "looks": 1,
+   "at": 1798373662782,
+   "ms": 25546,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face3-km11-trick": {
+   "looks": 3,
+   "at": 1798407413044,
+   "ms": 54475,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "rides/face3-km00-fast": {
+   "looks": 3,
+   "at": 1798407227778,
+   "ms": 31538,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "rides/face1-km04-trick": {
+   "looks": 1,
+   "at": 1798373690630,
+   "ms": 12786,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face1-km06-careful": {
+   "looks": 2,
+   "at": 1798462267049,
+   "ms": 25025,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km07-careful": {
+   "looks": 1,
+   "at": 1798373706551,
+   "ms": 15921,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face1-km04-clumsy": {
+   "looks": 1,
+   "at": 1798373707348,
+   "ms": 15019,
+   "build": "7ed79a3",
+   "keys": [
+    "rides/stop-lift"
+   ]
+  },
+  "rides/face0-km09-fast": {
+   "looks": 1,
+   "at": 1798373722368,
+   "ms": 15817,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face3-km08-keys": {
+   "looks": 1,
+   "at": 1798373730585,
+   "ms": 23237,
+   "build": "7ed79a3",
+   "keys": [
+    "rides/stop-lift"
+   ]
+  },
+  "rides/face3-km01-clumsy": {
+   "looks": 1,
+   "at": 1798373740226,
+   "ms": 17858,
+   "build": "7ed79a3",
+   "keys": [
+    "rides/stop-lift"
+   ]
+  },
+  "rides/face0-km10-straight": {
+   "looks": 1,
+   "at": 1798373744700,
+   "ms": 14115,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "states/third-menuBack": {
+   "looks": 3,
+   "at": 1798451225946,
+   "ms": 54171,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km09-fast": {
+   "looks": 1,
+   "at": 1798373856828,
+   "ms": 40380,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face2-km00-clumsy": {
+   "looks": 1,
+   "at": 1798373888611,
+   "ms": 31783,
+   "build": "7ed79a3",
+   "keys": [
+    "rides/stop-lift"
+   ]
+  },
+  "rides/face2-km07-tunnels": {
+   "looks": 1,
+   "at": 1798373933685,
+   "ms": 45074,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face1-km08-straight": {
+   "looks": 1,
+   "at": 1798373961816,
+   "ms": 28131,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "flicker/forest": {
+   "looks": 10,
+   "at": 1798472632433,
+   "ms": 310535,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face2-km07-fast": {
+   "looks": 1,
+   "at": 1798373979084,
+   "ms": 17268,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face0-km05-careful": {
+   "looks": 1,
+   "at": 1798373981546,
+   "ms": 16761,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face2-km05-fast": {
+   "looks": 1,
+   "at": 1798373991023,
+   "ms": 11939,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face3-km08-clumsy": {
+   "looks": 1,
+   "at": 1798373992727,
+   "ms": 11181,
+   "build": "7ed79a3",
+   "keys": [
+    "rides/stop-lift"
+   ]
+  },
+  "rides/face1-km03-fast": {
+   "looks": 1,
+   "at": 1798374005050,
+   "ms": 12323,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face0-km06-careful": {
+   "looks": 1,
+   "at": 1798374008647,
+   "ms": 17623,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face1-km11-tunnels": {
+   "looks": 1,
+   "at": 1798374032042,
+   "ms": 26992,
+   "build": "7ed79a3",
+   "keys": [
+    "rides/stop-lift"
+   ]
+  },
+  "rides/face3-km06-keys": {
+   "looks": 1,
+   "at": 1798374034679,
+   "ms": 26031,
+   "build": "7ed79a3",
+   "keys": [
+    "rides/stop-lift"
+   ]
+  },
+  "rides/face0-km08-trick": {
+   "looks": 1,
+   "at": 1798374046617,
+   "ms": 14575,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face0-km11-keys": {
+   "looks": 5,
+   "at": 1798414057060,
+   "ms": 18576,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face3-km01-trick": {
+   "looks": 1,
+   "at": 1798374066431,
+   "ms": 13855,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face2-km08-trick": {
+   "looks": 1,
+   "at": 1798374073576,
+   "ms": 26959,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face0-km01-straight": {
+   "looks": 3,
+   "at": 1798407324801,
+   "ms": 30932,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "rides/face3-km04-clumsy": {
+   "looks": 1,
+   "at": 1798374090108,
+   "ms": 16532,
+   "build": "7ed79a3",
+   "keys": [
+    "rides/stop-lift"
+   ]
+  },
+  "rides/face2-km02-fast": {
+   "looks": 1,
+   "at": 1798374104433,
+   "ms": 14325,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face2-km11-keys": {
+   "looks": 11,
+   "at": 1798472031039,
+   "ms": 53568,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face3-km07-tunnels": {
+   "looks": 1,
+   "at": 1798374126598,
+   "ms": 22165,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face0-km09-clumsy": {
+   "looks": 1,
+   "at": 1798374129967,
+   "ms": 16038,
+   "build": "7ed79a3",
+   "keys": [
+    "rides/stop-lift"
+   ]
+  },
+  "rides/face0-km04-straight": {
+   "looks": 1,
+   "at": 1798374142247,
+   "ms": 15649,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face2-km08-careful": {
+   "looks": 1,
+   "at": 1798374152287,
+   "ms": 22320,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face0-km10-keys": {
+   "looks": 3,
+   "at": 1798407013152,
+   "ms": 28873,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "solids/tunnels": {
+   "looks": 11,
+   "at": 1798472358350,
+   "ms": 49822,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "solids/wood": {
+   "looks": 11,
+   "at": 1798472612192,
+   "ms": 64934,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "solids/helicopter": {
+   "looks": 11,
+   "at": 1798472692570,
+   "ms": 56764,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "solids/chairlift-top": {
+   "looks": 11,
+   "at": 1798472404119,
+   "ms": 46351,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "solids/ride-1-0": {
+   "looks": 1,
+   "at": 1798373799982,
+   "ms": 63520,
+   "build": "7ed79a3",
+   "keys": [
+    "solids/terrainView/iceBlocks/from-above"
+   ]
+  },
+  "solids/track-ropeway": {
+   "looks": 1,
+   "at": 1798429253045,
+   "ms": 62841,
+   "build": "84a813d",
+   "keys": []
+  },
+  "solids/track-corkscrew": {
+   "looks": 1,
+   "at": 1798429677436,
+   "ms": 70544,
+   "build": "84a813d",
+   "keys": []
+  },
+  "solids/ride-1-1": {
+   "looks": 0,
+   "keys": [],
+   "at": 1798374454637,
+   "ms": 360128,
+   "error": "took too long"
+  },
+  "solids/ride-1-2": {
+   "looks": 0,
+   "keys": [],
+   "at": 1798374520177,
+   "ms": 360097,
+   "error": "took too long"
+  },
+  "solids/ride-1-3": {
+   "looks": 0,
+   "keys": [],
+   "at": 1798374814759,
+   "ms": 360122,
+   "error": "took too long"
+  },
+  "states/worn-fresh": {
+   "looks": 3,
+   "at": 1798450963455,
+   "ms": 69902,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/third-foot": {
+   "looks": 3,
+   "at": 1798441473364,
+   "ms": 51791,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/third-crash": {
+   "looks": 3,
+   "at": 1798441077147,
+   "ms": 82939,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/first-menu": {
+   "looks": 3,
+   "at": 1798450990842,
+   "ms": 46778,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/questEyes-crash": {
+   "looks": 3,
+   "at": 1798451260915,
+   "ms": 47503,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/clear-viewRide": {
+   "looks": 3,
+   "at": 1798419813671,
+   "ms": 50275,
+   "build": "2759483",
+   "keys": []
+  },
+  "states/questEyes-viewRide": {
+   "looks": 3,
+   "at": 1798472635805,
+   "ms": 60092,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "states/clear-restart": {
+   "looks": 3,
+   "at": 1798451337901,
+   "ms": 50888,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/worn-heli+foot+stop+foot": {
+   "looks": 1,
+   "at": 1798373929673,
+   "ms": 86836,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "states/classic-heli+viewRide+heli+viewRide": {
+   "looks": 1,
+   "at": 1798373943790,
+   "ms": 82002,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "states/touch-menuBack": {
+   "looks": 3,
+   "at": 1798451051325,
+   "ms": 60483,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/third-menu": {
+   "looks": 3,
+   "at": 1798441316182,
+   "ms": 81502,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/clearEyes-menuBack": {
+   "looks": 3,
+   "at": 1798462384349,
+   "ms": 60533,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/first-menuCrash": {
+   "looks": 3,
+   "at": 1798451285966,
+   "ms": 46963,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/classic-resize": {
+   "looks": 3,
+   "at": 1798441419020,
+   "ms": 83010,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/touch-heli": {
+   "looks": 3,
+   "at": 1798451373118,
+   "ms": 64105,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/clear-sled": {
+   "looks": 3,
+   "at": 1798461797705,
+   "ms": 67160,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km03-straight": {
+   "looks": 1,
+   "at": 1798374212758,
+   "ms": 34892,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "states/questEyes-heli": {
+   "looks": 3,
+   "at": 1798451326531,
+   "ms": 43787,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/track20": {
+   "looks": 1,
+   "at": 1798374294000,
+   "ms": 16010,
+   "build": "7ed79a3",
+   "keys": [
+    "rides/stop-lift"
+   ]
+  },
+  "rides/face1-km06-straight": {
+   "looks": 1,
+   "at": 1798374327783,
+   "ms": 33783,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face1-km07-keys": {
+   "looks": 1,
+   "at": 1798374358760,
+   "ms": 30977,
+   "build": "7ed79a3",
+   "keys": [
+    "rides/stop-lift"
+   ]
+  },
+  "rides/face3-km07-trick": {
+   "looks": 1,
+   "at": 1798374398768,
+   "ms": 40008,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "rides/face3-km09-straight": {
+   "looks": 5,
+   "at": 1798414039272,
+   "ms": 34045,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face2-km10-fast": {
+   "looks": 1,
+   "at": 1798374483230,
+   "ms": 45923,
+   "build": "7ed79a3",
+   "keys": []
+  },
+  "flicker/side-2": {
+   "looks": 9,
+   "at": 1798472205565,
+   "ms": 223207,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face1-km10-clumsy": {
+   "looks": 2,
+   "at": 1798403901046,
+   "ms": 40308,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/worn-restart": {
+   "looks": 3,
+   "at": 1798441062996,
+   "ms": 76060,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/track-hip-king": {
+   "looks": 2,
+   "at": 1798440743660,
+   "ms": 56980,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "flicker/new-2a": {
+   "looks": 1,
+   "at": 1798403754018,
+   "ms": 179330,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/touch-restart": {
+   "looks": 3,
+   "at": 1798451402052,
+   "ms": 45316,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/ride-2-0": {
+   "looks": 1,
+   "at": 1798403860738,
+   "ms": 47387,
+   "build": "1640f12",
+   "keys": []
+  },
+  "flicker/side-3": {
+   "looks": 9,
+   "at": 1798462208809,
+   "ms": 193888,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/classic-menu": {
+   "looks": 3,
+   "at": 1798462185459,
+   "ms": 74640,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/track-three-mouths": {
+   "looks": 2,
+   "at": 1798440994208,
+   "ms": 77011,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "flicker/new-2b": {
+   "looks": 1,
+   "at": 1798404098068,
+   "ms": 197022,
+   "build": "1640f12",
+   "keys": []
+  },
+  "rides/face2-km07-careful": {
+   "looks": 1,
+   "at": 1798404119024,
+   "ms": 32089,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/quest-heli": {
+   "looks": 3,
+   "at": 1798441309858,
+   "ms": 70038,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/track-neon-tubes": {
+   "looks": 2,
+   "at": 1798441166905,
+   "ms": 109316,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km08-careful": {
+   "looks": 1,
+   "at": 1798404264149,
+   "ms": 40875,
+   "build": "1640f12",
+   "keys": []
+  },
+  "rides/face3-km01-fast": {
+   "looks": 1,
+   "at": 1798404660844,
+   "ms": 24800,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/classic-viewRide": {
+   "looks": 3,
+   "at": 1798462344624,
+   "ms": 52784,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km11-straight": {
+   "looks": 1,
+   "at": 1798404760717,
+   "ms": 42060,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/questEyes-resize": {
+   "looks": 3,
+   "at": 1798451505041,
+   "ms": 46618,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/first-resize": {
+   "looks": 3,
+   "at": 1798472547258,
+   "ms": 84622,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "solids/gondola-top": {
+   "looks": 10,
+   "at": 1798472976681,
+   "ms": 63790,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "flicker/powder-right": {
+   "looks": 9,
+   "at": 1798462331534,
+   "ms": 259684,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/quest-menuBack": {
+   "looks": 3,
+   "at": 1798429580202,
+   "ms": 42218,
+   "build": "84a813d",
+   "keys": []
+  },
+  "solids/ride-2-1": {
+   "looks": 1,
+   "at": 1798404059457,
+   "ms": 67806,
+   "build": "1640f12",
+   "keys": []
+  },
+  "rides/face2-km10-trick": {
+   "looks": 1,
+   "at": 1798404116068,
+   "ms": 56611,
+   "build": "1640f12",
+   "keys": []
+  },
+  "flicker/first": {
+   "looks": 10,
+   "at": 1798472781263,
+   "ms": 237244,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "states/classic-menuCrash": {
+   "looks": 3,
+   "at": 1798451141986,
+   "ms": 60563,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km06-trick": {
+   "looks": 1,
+   "at": 1798404275750,
+   "ms": 29034,
+   "build": "1640f12",
+   "keys": []
+  },
+  "solids/track-the-wall": {
+   "looks": 2,
+   "at": 1798441273755,
+   "ms": 112332,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/clear-resize": {
+   "looks": 3,
+   "at": 1798441620478,
+   "ms": 85590,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km09-keys": {
+   "looks": 1,
+   "at": 1798404448746,
+   "ms": 34309,
+   "build": "1640f12",
+   "keys": []
+  },
+  "rides/face2-km08-clumsy": {
+   "looks": 1,
+   "at": 1798404558428,
+   "ms": 33044,
+   "build": "1640f12",
+   "keys": []
+  },
+  "rides/face2-km02-careful": {
+   "looks": 1,
+   "at": 1798404585055,
+   "ms": 26626,
+   "build": "1640f12",
+   "keys": []
+  },
+  "rides/face0-km05-fast": {
+   "looks": 1,
+   "at": 1798404591592,
+   "ms": 18958,
+   "build": "1640f12",
+   "keys": []
+  },
+  "rides/face0-km11-tunnels": {
+   "looks": 1,
+   "at": 1798404625434,
+   "ms": 33842,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/first-heli": {
+   "looks": 3,
+   "at": 1798461936168,
+   "ms": 54667,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km02-straight": {
+   "looks": 1,
+   "at": 1798404682490,
+   "ms": 43705,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/clear-menuCrash": {
+   "looks": 3,
+   "at": 1798472308527,
+   "ms": 69891,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face3-km03-careful": {
+   "looks": 1,
+   "at": 1798404720495,
+   "ms": 35926,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/touch-tab": {
+   "looks": 3,
+   "at": 1798451271816,
+   "ms": 47131,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km07-clumsy": {
+   "looks": 1,
+   "at": 1798404774005,
+   "ms": 38517,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/clearEyes-track": {
+   "looks": 3,
+   "at": 1798462130808,
+   "ms": 46581,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km01-careful": {
+   "looks": 1,
+   "at": 1798404810194,
+   "ms": 33076,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/touch-menuCrash": {
+   "looks": 3,
+   "at": 1798462027735,
+   "ms": 40857,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/classic-menuBack": {
+   "looks": 2,
+   "at": 1798419570484,
+   "ms": 64032,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face2-km10-clumsy": {
+   "looks": 1,
+   "at": 1798404881571,
+   "ms": 54919,
+   "build": "1640f12",
+   "keys": []
+  },
+  "rides/face0-km00-fast": {
+   "looks": 1,
+   "at": 1798404906728,
+   "ms": 25157,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/classic-viewAir": {
+   "looks": 3,
+   "at": 1798473026736,
+   "ms": 58668,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "states/questEyes-track": {
+   "looks": 3,
+   "at": 1798472702915,
+   "ms": 70482,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "solids/chairlift-bottom": {
+   "looks": 10,
+   "at": 1798472530610,
+   "ms": 69568,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "flicker/shower-still": {
+   "looks": 10,
+   "at": 1798472642280,
+   "ms": 238161,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "states/clearEyes-tab": {
+   "looks": 3,
+   "at": 1798429773923,
+   "ms": 47209,
+   "build": "84a813d",
+   "keys": []
+  },
+  "solids/ride-2-2": {
+   "looks": 1,
+   "at": 1798403877951,
+   "ms": 117346,
+   "build": "1640f12",
+   "keys": [
+    "solids/iceView/order/near/from-above",
+    "solids/iceView/order/near/from-the-side"
+   ]
+  },
+  "flicker/start": {
+   "looks": 10,
+   "at": 1798472825582,
+   "ms": 271234,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face2-km04-straight": {
+   "looks": 1,
+   "at": 1798403902912,
+   "ms": 24961,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/worn-foot": {
+   "looks": 3,
+   "at": 1798462345766,
+   "ms": 86532,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/machines": {
+   "looks": 10,
+   "at": 1798472514650,
+   "ms": 60176,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face0-km10-clumsy": {
+   "looks": 1,
+   "at": 1798404135931,
+   "ms": 23342,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/clear-fresh": {
+   "looks": 3,
+   "at": 1798462259234,
+   "ms": 73775,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km01-straight": {
+   "looks": 1,
+   "at": 1798404257224,
+   "ms": 31502,
+   "build": "1640f12",
+   "keys": []
+  },
+  "rides/face0-km05-keys": {
+   "looks": 1,
+   "at": 1798404283259,
+   "ms": 26034,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/first-foot": {
+   "looks": 3,
+   "at": 1798472357768,
+   "ms": 85804,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face3-km02-straight": {
+   "looks": 1,
+   "at": 1798404390120,
+   "ms": 19866,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/clearEyes-restart+crash+tab+menuBack+restart": {
+   "looks": 1,
+   "at": 1798404417799,
+   "ms": 75855,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/quest-resize": {
+   "looks": 3,
+   "at": 1798451226382,
+   "ms": 41103,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km11-careful": {
+   "looks": 1,
+   "at": 1798404450273,
+   "ms": 32474,
+   "build": "1640f12",
+   "keys": []
+  },
+  "rides/face3-km09-keys": {
+   "looks": 1,
+   "at": 1798404484559,
+   "ms": 34285,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/clearEyes-restart": {
+   "looks": 3,
+   "at": 1798429601296,
+   "ms": 42861,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face0-km07-keys": {
+   "looks": 1,
+   "at": 1798404515543,
+   "ms": 29986,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/classic-track": {
+   "looks": 3,
+   "at": 1798472915479,
+   "ms": 91055,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face0-km08-clumsy": {
+   "looks": 1,
+   "at": 1798404574212,
+   "ms": 32557,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/third-menuCrash": {
+   "looks": 3,
+   "at": 1798461664638,
+   "ms": 56612,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km05-trick": {
+   "looks": 1,
+   "at": 1798404604528,
+   "ms": 22754,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/questEyes-sled": {
+   "looks": 3,
+   "at": 1798472454474,
+   "ms": 61902,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face3-km08-fast": {
+   "looks": 3,
+   "at": 1798410200964,
+   "ms": 60596,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/first-sled+sled+track": {
+   "looks": 1,
+   "at": 1798404675252,
+   "ms": 70724,
+   "build": "1640f12",
+   "keys": []
+  },
+  "rides/face0-km06-keys": {
+   "looks": 1,
+   "at": 1798404708447,
+   "ms": 33195,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/clearEyes-sled": {
+   "looks": 3,
+   "at": 1798462437063,
+   "ms": 52714,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/questEyes-menu": {
+   "looks": 3,
+   "at": 1798461726857,
+   "ms": 44407,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/questEyes-tab": {
+   "looks": 3,
+   "at": 1798451391279,
+   "ms": 62589,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/car": {
+   "looks": 10,
+   "at": 1798472789289,
+   "ms": 86374,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "flicker/side-1": {
+   "looks": 9,
+   "at": 1798462032287,
+   "ms": 168987,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/third-track": {
+   "looks": 3,
+   "at": 1798461759918,
+   "ms": 83482,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "flicker/new-2c": {
+   "looks": 1,
+   "at": 1798404007325,
+   "ms": 139531,
+   "build": "1640f12",
+   "keys": []
+  },
+  "rides/face1-km07-clumsy": {
+   "looks": 1,
+   "at": 1798404037290,
+   "ms": 29965,
+   "build": "1640f12",
+   "keys": []
+  },
+  "solids/ride-2-3": {
+   "looks": 1,
+   "at": 1798404051522,
+   "ms": 68936,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/questEyes-menuBack": {
+   "looks": 3,
+   "at": 1798461998999,
+   "ms": 40839,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/gondola-bottom": {
+   "looks": 10,
+   "at": 1798472961913,
+   "ms": 46434,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face2-km10-straight": {
+   "looks": 1,
+   "at": 1798404218993,
+   "ms": 58856,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/classic-sled": {
+   "looks": 3,
+   "at": 1798472912891,
+   "ms": 87309,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "states/touch-viewAir+foot+crash": {
+   "looks": 1,
+   "at": 1798404404756,
+   "ms": 88662,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/clear-viewAir": {
+   "looks": 3,
+   "at": 1798462251682,
+   "ms": 66316,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km02-straight": {
+   "looks": 3,
+   "at": 1798409936695,
+   "ms": 16808,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/quest-menuAir": {
+   "looks": 3,
+   "at": 1798462295044,
+   "ms": 44522,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/touch-menu": {
+   "looks": 3,
+   "at": 1798462258620,
+   "ms": 49811,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km04-careful": {
+   "looks": 1,
+   "at": 1798404559177,
+   "ms": 46226,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/third-viewRide": {
+   "looks": 3,
+   "at": 1798429832159,
+   "ms": 46016,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face2-km02-trick": {
+   "looks": 1,
+   "at": 1798404610486,
+   "ms": 51308,
+   "build": "1640f12",
+   "keys": []
+  },
+  "rides/face0-km09-tunnels": {
+   "looks": 1,
+   "at": 1798404634559,
+   "ms": 24073,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/questEyes-restart": {
+   "looks": 3,
+   "at": 1798441571819,
+   "ms": 61446,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km00-careful": {
+   "looks": 1,
+   "at": 1798404668613,
+   "ms": 22100,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/questEyes-fresh": {
+   "looks": 3,
+   "at": 1798451458523,
+   "ms": 46012,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km11-careful": {
+   "looks": 1,
+   "at": 1798404715052,
+   "ms": 37852,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/first-viewAir": {
+   "looks": 3,
+   "at": 1798462300646,
+   "ms": 42026,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km07-trick": {
+   "looks": 1,
+   "at": 1798404766011,
+   "ms": 46499,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/clear-heli": {
+   "looks": 3,
+   "at": 1798472805906,
+   "ms": 80679,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face1-km07-straight": {
+   "looks": 1,
+   "at": 1798404812983,
+   "ms": 42030,
+   "build": "1640f12",
+   "keys": []
+  },
+  "states/touch-viewAir": {
+   "looks": 3,
+   "at": 1798461975354,
+   "ms": 44245,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/touch-resize": {
+   "looks": 3,
+   "at": 1798472725226,
+   "ms": 78807,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "flicker/new-3a": {
+   "looks": 1,
+   "at": 1798407386926,
+   "ms": 212100,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "states/clearEyes-foot": {
+   "looks": 2,
+   "at": 1798419745800,
+   "ms": 50248,
+   "build": "2759483",
+   "keys": []
+  },
+  "solids/ride-3-3": {
+   "looks": 1,
+   "at": 1798407521365,
+   "ms": 73216,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "states/clearEyes-menu": {
+   "looks": 2,
+   "at": 1798419786695,
+   "ms": 49530,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face3-km02-tunnels": {
+   "looks": 1,
+   "at": 1798407748390,
+   "ms": 44319,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "states/questEyes-menuCrash": {
+   "looks": 3,
+   "at": 1798451371498,
+   "ms": 51235,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km04-tunnels": {
+   "looks": 1,
+   "at": 1798407971912,
+   "ms": 42169,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "rides/face3-km04-fast": {
+   "looks": 1,
+   "at": 1798408085927,
+   "ms": 55908,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "states/classic-restart": {
+   "looks": 3,
+   "at": 1798462055704,
+   "ms": 44439,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "flicker/new-3c": {
+   "looks": 1,
+   "at": 1798407358569,
+   "ms": 162325,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "solids/ride-3-0": {
+   "looks": 1,
+   "at": 1798407372494,
+   "ms": 88150,
+   "build": "5ce26f5",
+   "keys": [
+    "solids/terrainView/iceBlocks/from-the-side"
+   ]
+  },
+  "states/clear-crash": {
+   "looks": 3,
+   "at": 1798451559971,
+   "ms": 59916,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/track-boardercross": {
+   "looks": 2,
+   "at": 1798450811141,
+   "ms": 52184,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/first-sled": {
+   "looks": 2,
+   "at": 1798429226501,
+   "ms": 65406,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face2-km04-trick": {
+   "looks": 1,
+   "at": 1798407831120,
+   "ms": 62986,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "states/third-menuBack+tab+menu": {
+   "looks": 1,
+   "at": 1798407927469,
+   "ms": 81373,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "rides/face3-km00-trick": {
+   "looks": 1,
+   "at": 1798407966631,
+   "ms": 31419,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "rides/face0-km10-trick": {
+   "looks": 1,
+   "at": 1798407985527,
+   "ms": 24001,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "states/third-heli": {
+   "looks": 3,
+   "at": 1798462194395,
+   "ms": 51097,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/classic-fresh": {
+   "looks": 3,
+   "at": 1798462086128,
+   "ms": 70766,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km00-careful": {
+   "looks": 1,
+   "at": 1798408081147,
+   "ms": 26547,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "states/pageVr-headset": {
+   "looks": 9,
+   "at": 1798471982358,
+   "ms": 82688,
+   "build": "50bccc4",
+   "keys": [
+    "states/left/button-save-ride/headset"
+   ]
+  },
+  "states/worn-viewRide": {
+   "looks": 2,
+   "at": 1798419649606,
+   "ms": 67029,
+   "build": "2759483",
+   "keys": []
+  },
+  "states/touch-fresh": {
+   "looks": 3,
+   "at": 1798451287141,
+   "ms": 43175,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/ride-3-1": {
+   "looks": 1,
+   "at": 1798407133713,
+   "ms": 60754,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "flicker/new-3b": {
+   "looks": 1,
+   "at": 1798407181912,
+   "ms": 168760,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "states/clearEyes-menuAir": {
+   "looks": 3,
+   "at": 1798461926301,
+   "ms": 65396,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/track-spine-wall": {
+   "looks": 2,
+   "at": 1798450613249,
+   "ms": 48087,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km03-clumsy": {
+   "looks": 1,
+   "at": 1798407323872,
+   "ms": 24412,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "states/first-sled+menuBack+viewAir+heli": {
+   "looks": 1,
+   "at": 1798407484258,
+   "ms": 83944,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "rides/face2-km10-keys": {
+   "looks": 1,
+   "at": 1798407503189,
+   "ms": 29446,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "states/clear-menuAir": {
+   "looks": 3,
+   "at": 1798472846353,
+   "ms": 76265,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "states/questEyes-viewAir": {
+   "looks": 3,
+   "at": 1798462221814,
+   "ms": 41976,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/classic-crash+restart+menuBack": {
+   "looks": 1,
+   "at": 1798407677219,
+   "ms": 67993,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "states/clear-tab": {
+   "looks": 2,
+   "at": 1798429342007,
+   "ms": 57385,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face0-km02-careful": {
+   "looks": 1,
+   "at": 1798407760702,
+   "ms": 24453,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "states/classic-crash": {
+   "looks": 3,
+   "at": 1798462092772,
+   "ms": 48518,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km02-clumsy": {
+   "looks": 1,
+   "at": 1798407842528,
+   "ms": 26346,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "states/clear-menuBack": {
+   "looks": 2,
+   "at": 1798429763890,
+   "ms": 86454,
+   "build": "84a813d",
+   "keys": []
+  },
+  "states/third-sled": {
+   "looks": 2,
+   "at": 1798419672224,
+   "ms": 69942,
+   "build": "2759483",
+   "keys": []
+  },
+  "states/clearEyes-heli": {
+   "looks": 2,
+   "at": 1798419695552,
+   "ms": 62938,
+   "build": "2759483",
+   "keys": []
+  },
+  "solids/ride-3-2": {
+   "looks": 1,
+   "at": 1798407313913,
+   "ms": 78718,
+   "build": "5ce26f5",
+   "keys": [
+    "solids/iceView/order/near/from-the-side"
+   ]
+  },
+  "states/touch-crash": {
+   "looks": 2,
+   "at": 1798420014340,
+   "ms": 55043,
+   "build": "2759483",
+   "keys": []
+  },
+  "solids/track-sunset-triple": {
+   "looks": 2,
+   "at": 1798450776037,
+   "ms": 62260,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km05-clumsy": {
+   "looks": 1,
+   "at": 1798407517207,
+   "ms": 29522,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "states/clearEyes-menuCrash": {
+   "looks": 3,
+   "at": 1798461989247,
+   "ms": 73934,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km11-tunnels": {
+   "looks": 1,
+   "at": 1798407733175,
+   "ms": 43842,
+   "build": "5ce26f5",
+   "keys": []
+  },
+  "states/quest-viewRide": {
+   "looks": 2,
+   "at": 1798429207901,
+   "ms": 55468,
+   "build": "84a813d",
+   "keys": []
+  },
+  "solids/track-pillow-drop": {
+   "looks": 2,
+   "at": 1798461654859,
+   "ms": 87098,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/quest-menu": {
+   "looks": 3,
+   "at": 1798462242024,
+   "ms": 37381,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/ride-4-3": {
+   "looks": 1,
+   "at": 1798410029226,
+   "ms": 46835,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/face3-km10-keys": {
+   "looks": 1,
+   "at": 1798410058126,
+   "ms": 28900,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/worn-heli": {
+   "looks": 2,
+   "at": 1798419674045,
+   "ms": 67672,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face2-km01-tunnels": {
+   "looks": 1,
+   "at": 1798410188477,
+   "ms": 21893,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/touch-menuAir": {
+   "looks": 2,
+   "at": 1798429934928,
+   "ms": 77540,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face3-km10-trick": {
+   "looks": 1,
+   "at": 1798410288093,
+   "ms": 28782,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/face2-km00-trick": {
+   "looks": 3,
+   "at": 1798419264395,
+   "ms": 34266,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face2-km01-careful": {
+   "looks": 1,
+   "at": 1798410322681,
+   "ms": 12104,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/face3-km00-clumsy": {
+   "looks": 1,
+   "at": 1798410333765,
+   "ms": 11084,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/face1-km03-straight": {
+   "looks": 1,
+   "at": 1798410339913,
+   "ms": 17405,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/face3-km10-careful": {
+   "looks": 1,
+   "at": 1798410363630,
+   "ms": 23717,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/questEyes-menuAir": {
+   "looks": 3,
+   "at": 1798462250522,
+   "ms": 54907,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km01-keys": {
+   "looks": 3,
+   "at": 1798418899659,
+   "ms": 16549,
+   "build": "2759483",
+   "keys": []
+  },
+  "states/pageVr-resize+heli+restart+tab+tab": {
+   "looks": 1,
+   "at": 1798410427275,
+   "ms": 63645,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/questEyes-foot": {
+   "looks": 2,
+   "at": 1798429560036,
+   "ms": 57203,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face1-km08-fast": {
+   "looks": 1,
+   "at": 1798410450287,
+   "ms": 23012,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/face0-km11-fast": {
+   "looks": 1,
+   "at": 1798410467572,
+   "ms": 17285,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/clearEyes-crash": {
+   "looks": 2,
+   "at": 1798429663065,
+   "ms": 50469,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face1-km00-careful": {
+   "looks": 1,
+   "at": 1798410492866,
+   "ms": 19215,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/first-crash": {
+   "looks": 3,
+   "at": 1798462161866,
+   "ms": 50131,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km00-straight": {
+   "looks": 1,
+   "at": 1798410525861,
+   "ms": 13556,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/clearEyes-resize": {
+   "looks": 3,
+   "at": 1798462279630,
+   "ms": 43877,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km09-straight": {
+   "looks": 1,
+   "at": 1798410560561,
+   "ms": 22331,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/quest-foot": {
+   "looks": 2,
+   "at": 1798419779940,
+   "ms": 43450,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face3-km00-straight": {
+   "looks": 1,
+   "at": 1798410585668,
+   "ms": 17212,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/third-viewAir": {
+   "looks": 2,
+   "at": 1798429514970,
+   "ms": 49163,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face2-km11-clumsy": {
+   "looks": 1,
+   "at": 1798410633248,
+   "ms": 31466,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/face1-km08-keys": {
+   "looks": 3,
+   "at": 1798419026627,
+   "ms": 21821,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/track19": {
+   "looks": 1,
+   "at": 1798410694653,
+   "ms": 16199,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/track06": {
+   "looks": 1,
+   "at": 1798410715879,
+   "ms": 13056,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/face0-km10-careful": {
+   "looks": 1,
+   "at": 1798410751224,
+   "ms": 11925,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/track16": {
+   "looks": 1,
+   "at": 1798410792592,
+   "ms": 8616,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/track03": {
+   "looks": 1,
+   "at": 1798410803391,
+   "ms": 10799,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/face1-km03-tunnels": {
+   "looks": 1,
+   "at": 1798410846933,
+   "ms": 19347,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/track11": {
+   "looks": 1,
+   "at": 1798410857735,
+   "ms": 10801,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/face0-km06-straight": {
+   "looks": 1,
+   "at": 1798410906418,
+   "ms": 16533,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/face0-km10-tunnels": {
+   "looks": 1,
+   "at": 1798410921943,
+   "ms": 15525,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/first-fresh": {
+   "looks": 3,
+   "at": 1798451346676,
+   "ms": 42634,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/ride-4-0": {
+   "looks": 1,
+   "at": 1798410140368,
+   "ms": 58713,
+   "build": "b029e19",
+   "keys": []
+  },
+  "flicker/new-4c": {
+   "looks": 1,
+   "at": 1798410142939,
+   "ms": 161792,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/classic-foot": {
+   "looks": 2,
+   "at": 1798429335657,
+   "ms": 64974,
+   "build": "84a813d",
+   "keys": []
+  },
+  "solids/track-canyon-race": {
+   "looks": 2,
+   "at": 1798461608873,
+   "ms": 40798,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km05-straight": {
+   "looks": 1,
+   "at": 1798410375275,
+   "ms": 36166,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/first-tab+restart+tab+menuAir+menuAir": {
+   "looks": 1,
+   "at": 1798410509172,
+   "ms": 90564,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/face1-km02-trick": {
+   "looks": 1,
+   "at": 1798410614436,
+   "ms": 58575,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/quest-fresh": {
+   "looks": 2,
+   "at": 1798429732699,
+   "ms": 42936,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face0-km04-clumsy": {
+   "looks": 1,
+   "at": 1798410784953,
+   "ms": 33161,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/face3-km03-fast": {
+   "looks": 1,
+   "at": 1798410813835,
+   "ms": 28882,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/clearEyes-viewAir": {
+   "looks": 2,
+   "at": 1798441440042,
+   "ms": 80033,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/clearEyes-fresh": {
+   "looks": 2,
+   "at": 1798441188918,
+   "ms": 57930,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/quest-heli+sled+menuAir": {
+   "looks": 1,
+   "at": 1798410960485,
+   "ms": 77477,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/face2-km05-trick": {
+   "looks": 1,
+   "at": 1798410966572,
+   "ms": 37730,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/clear-menu": {
+   "looks": 2,
+   "at": 1798450717866,
+   "ms": 62836,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km00-keys": {
+   "looks": 1,
+   "at": 1798411018813,
+   "ms": 52241,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/face3-km05-tunnels": {
+   "looks": 1,
+   "at": 1798411058242,
+   "ms": 39429,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/touch-foot": {
+   "looks": 2,
+   "at": 1798429676166,
+   "ms": 58037,
+   "build": "84a813d",
+   "keys": []
+  },
+  "states/first-track": {
+   "looks": 2,
+   "at": 1798441373923,
+   "ms": 70401,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km05-tunnels": {
+   "looks": 1,
+   "at": 1798411120198,
+   "ms": 53704,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/face1-km09-keys": {
+   "looks": 1,
+   "at": 1798411165078,
+   "ms": 44880,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/touch-sled": {
+   "looks": 2,
+   "at": 1798441375129,
+   "ms": 67998,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/first-restart": {
+   "looks": 2,
+   "at": 1798429714990,
+   "ms": 47643,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face2-km04-tunnels": {
+   "looks": 4,
+   "at": 1798428896680,
+   "ms": 39871,
+   "build": "84a813d",
+   "keys": []
+  },
+  "states/third-restart": {
+   "looks": 2,
+   "at": 1798419868052,
+   "ms": 50039,
+   "build": "2759483",
+   "keys": []
+  },
+  "solids/ride-4-1": {
+   "looks": 1,
+   "at": 1798409960917,
+   "ms": 57894,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/face0-km03-fast": {
+   "looks": 1,
+   "at": 1798409996654,
+   "ms": 35737,
+   "build": "b029e19",
+   "keys": []
+  },
+  "flicker/new-4b": {
+   "looks": 1,
+   "at": 1798410078795,
+   "ms": 244440,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/classic-menuAir": {
+   "looks": 3,
+   "at": 1798451431803,
+   "ms": 46398,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km09-fast": {
+   "looks": 1,
+   "at": 1798410194522,
+   "ms": 51438,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/worn-stop": {
+   "looks": 2,
+   "at": 1798419723940,
+   "ms": 66357,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face3-km01-straight": {
+   "looks": 1,
+   "at": 1798410361627,
+   "ms": 33738,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/classic-heli": {
+   "looks": 2,
+   "at": 1798429619214,
+   "ms": 59178,
+   "build": "84a813d",
+   "keys": []
+  },
+  "states/third-fresh": {
+   "looks": 2,
+   "at": 1798429447030,
+   "ms": 46827,
+   "build": "84a813d",
+   "keys": []
+  },
+  "states/first-menuAir": {
+   "looks": 2,
+   "at": 1798440859272,
+   "ms": 70996,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/quest-foot+track+menuCrash+resize": {
+   "looks": 1,
+   "at": 1798410661599,
+   "ms": 83215,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/face2-km06-fast": {
+   "looks": 1,
+   "at": 1798410707742,
+   "ms": 46143,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/quest-restart": {
+   "looks": 2,
+   "at": 1798429540693,
+   "ms": 47390,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face1-km06-clumsy": {
+   "looks": 1,
+   "at": 1798410797526,
+   "ms": 31533,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/quest-menuCrash": {
+   "looks": 2,
+   "at": 1798429800216,
+   "ms": 51147,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face2-km08-fast": {
+   "looks": 1,
+   "at": 1798410901994,
+   "ms": 44985,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/face3-km02-keys": {
+   "looks": 1,
+   "at": 1798410943648,
+   "ms": 41654,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/classic-tab": {
+   "looks": 2,
+   "at": 1798429650621,
+   "ms": 51979,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face2-km05-straight": {
+   "looks": 1,
+   "at": 1798410995165,
+   "ms": 38455,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/first-tab": {
+   "looks": 2,
+   "at": 1798441651450,
+   "ms": 79631,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/touch-viewRide": {
+   "looks": 2,
+   "at": 1798450892660,
+   "ms": 70034,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/track-timber-line": {
+   "looks": 2,
+   "at": 1798461576815,
+   "ms": 48261,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/quest-sled": {
+   "looks": 2,
+   "at": 1798429436831,
+   "ms": 53923,
+   "build": "84a813d",
+   "keys": []
+  },
+  "solids/ride-4-2": {
+   "looks": 1,
+   "at": 1798410203386,
+   "ms": 111024,
+   "build": "b029e19",
+   "keys": [
+    "solids/railView/merged/from-the-side"
+   ]
+  },
+  "flicker/new-4a": {
+   "looks": 1,
+   "at": 1798410227065,
+   "ms": 260259,
+   "build": "b029e19",
+   "keys": []
+  },
+  "rides/face3-km06-fast": {
+   "looks": 1,
+   "at": 1798410228261,
+   "ms": 24875,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/clear-foot": {
+   "looks": 2,
+   "at": 1798429502833,
+   "ms": 64774,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face0-km02-clumsy": {
+   "looks": 1,
+   "at": 1798410379441,
+   "ms": 31439,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/clear-track": {
+   "looks": 2,
+   "at": 1798429704279,
+   "ms": 57132,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face3-km06-tunnels": {
+   "looks": 1,
+   "at": 1798410688783,
+   "ms": 31277,
+   "build": "b029e19",
+   "keys": []
+  },
+  "states/touch-track": {
+   "looks": 2,
+   "at": 1798429751535,
+   "ms": 53677,
+   "build": "84a813d",
+   "keys": []
+  },
+  "solids/ride-5-1": {
+   "looks": 1,
+   "at": 1798414385281,
+   "ms": 111452,
+   "build": "6694da7",
+   "keys": [
+    "solids/iceView/order/near/from-above",
+    "solids/iceView/order/near/from-the-side"
+   ]
+  },
+  "states/first-menuBack": {
+   "looks": 2,
+   "at": 1798451290183,
+   "ms": 70040,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/track-avalanche-race": {
+   "looks": 2,
+   "at": 1798472554348,
+   "ms": 94514,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face2-km02-tunnels": {
+   "looks": 1,
+   "at": 1798414570585,
+   "ms": 46165,
+   "build": "6694da7",
+   "keys": []
+  },
+  "flicker/new-5b": {
+   "looks": 1,
+   "at": 1798414666206,
+   "ms": 280925,
+   "build": "6694da7",
+   "keys": []
+  },
+  "states/quest-menu+menuBack+crash": {
+   "looks": 1,
+   "at": 1798414735026,
+   "ms": 68820,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face3-km01-tunnels": {
+   "looks": 1,
+   "at": 1798414809504,
+   "ms": 35384,
+   "build": "6694da7",
+   "keys": []
+  },
+  "states/clearEyes-viewRide": {
+   "looks": 2,
+   "at": 1798461659922,
+   "ms": 51049,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km09-careful": {
+   "looks": 3,
+   "at": 1798429284622,
+   "ms": 31577,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face2-km03-fast": {
+   "looks": 1,
+   "at": 1798415142292,
+   "ms": 65045,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face2-km05-clumsy": {
+   "looks": 3,
+   "at": 1798429669953,
+   "ms": 58633,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face3-km10-fast": {
+   "looks": 1,
+   "at": 1798415261723,
+   "ms": 57711,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face1-km08-clumsy": {
+   "looks": 1,
+   "at": 1798415308284,
+   "ms": 46561,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face3-km05-straight": {
+   "looks": 1,
+   "at": 1798415324422,
+   "ms": 16138,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face3-km09-tunnels": {
+   "looks": 1,
+   "at": 1798415375803,
+   "ms": 51381,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face3-km08-trick": {
+   "looks": 1,
+   "at": 1798415400255,
+   "ms": 24452,
+   "build": "6694da7",
+   "keys": []
+  },
+  "states/quest-viewAir": {
+   "looks": 2,
+   "at": 1798450876109,
+   "ms": 52132,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/ride-5-2": {
+   "looks": 1,
+   "at": 1798414143794,
+   "ms": 41431,
+   "build": "6694da7",
+   "keys": []
+  },
+  "states/quest-crash": {
+   "looks": 2,
+   "at": 1798450813663,
+   "ms": 48169,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/track18": {
+   "looks": 1,
+   "at": 1798414254405,
+   "ms": 11960,
+   "build": "6694da7",
+   "keys": []
+  },
+  "states/third-tab": {
+   "looks": 2,
+   "at": 1798451008218,
+   "ms": 59907,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km07-tunnels": {
+   "looks": 1,
+   "at": 1798414340874,
+   "ms": 16769,
+   "build": "6694da7",
+   "keys": []
+  },
+  "states/quest-tab": {
+   "looks": 2,
+   "at": 1798429772337,
+   "ms": 43611,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face1-km09-tunnels": {
+   "looks": 1,
+   "at": 1798414446288,
+   "ms": 31991,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face0-km04-tunnels": {
+   "looks": 1,
+   "at": 1798414464954,
+   "ms": 18666,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face1-km00-fast": {
+   "looks": 1,
+   "at": 1798414551443,
+   "ms": 19032,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face2-km08-keys": {
+   "looks": 4,
+   "at": 1798440594285,
+   "ms": 51143,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km05-fast": {
+   "looks": 1,
+   "at": 1798414622193,
+   "ms": 15949,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face3-km04-keys": {
+   "looks": 1,
+   "at": 1798414658108,
+   "ms": 16170,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face3-km02-fast": {
+   "looks": 1,
+   "at": 1798414688958,
+   "ms": 27682,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face3-km00-tunnels": {
+   "looks": 1,
+   "at": 1798414722686,
+   "ms": 17853,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face0-km02-fast": {
+   "looks": 1,
+   "at": 1798414752673,
+   "ms": 13643,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face1-km03-keys": {
+   "looks": 1,
+   "at": 1798414790025,
+   "ms": 25278,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face1-km06-fast": {
+   "looks": 3,
+   "at": 1798429161095,
+   "ms": 15665,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face3-km03-tunnels": {
+   "looks": 1,
+   "at": 1798414844581,
+   "ms": 15805,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face1-km03-clumsy": {
+   "looks": 1,
+   "at": 1798414867494,
+   "ms": 13085,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face2-km01-fast": {
+   "looks": 1,
+   "at": 1798414893435,
+   "ms": 9087,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face2-km04-clumsy": {
+   "looks": 1,
+   "at": 1798414919736,
+   "ms": 13631,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face1-km01-clumsy": {
+   "looks": 1,
+   "at": 1798414947968,
+   "ms": 16905,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face1-km10-careful": {
+   "looks": 1,
+   "at": 1798414985178,
+   "ms": 20220,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face2-km09-tunnels": {
+   "looks": 1,
+   "at": 1798415012956,
+   "ms": 23726,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face2-km11-straight": {
+   "looks": 1,
+   "at": 1798415062107,
+   "ms": 34501,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face1-km05-tunnels": {
+   "looks": 1,
+   "at": 1798415081765,
+   "ms": 19658,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face1-km11-keys": {
+   "looks": 3,
+   "at": 1798429500293,
+   "ms": 85376,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/track08": {
+   "looks": 1,
+   "at": 1798415137205,
+   "ms": 13147,
+   "build": "6694da7",
+   "keys": []
+  },
+  "solids/track-the-last-line": {
+   "looks": 2,
+   "at": 1798472190639,
+   "ms": 105228,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "states/third-resize": {
+   "looks": 2,
+   "at": 1798451051957,
+   "ms": 76827,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/ride-5-3": {
+   "looks": 1,
+   "at": 1798414167486,
+   "ms": 63031,
+   "build": "6694da7",
+   "keys": []
+  },
+  "flicker/new-5a": {
+   "looks": 1,
+   "at": 1798414245456,
+   "ms": 206183,
+   "build": "6694da7",
+   "keys": []
+  },
+  "states/third-resize+tab+resize+tab+track": {
+   "looks": 1,
+   "at": 1798414332062,
+   "ms": 86606,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face0-km06-tunnels": {
+   "looks": 1,
+   "at": 1798414395249,
+   "ms": 20553,
+   "build": "6694da7",
+   "keys": []
+  },
+  "states/third-viewAir+menuBack+viewAir": {
+   "looks": 1,
+   "at": 1798414491107,
+   "ms": 67897,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face3-km11-careful": {
+   "looks": 3,
+   "at": 1798429225467,
+   "ms": 65324,
+   "build": "84a813d",
+   "keys": []
+  },
+  "states/third-menuAir": {
+   "looks": 2,
+   "at": 1798451024824,
+   "ms": 61369,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/worn-crash": {
+   "looks": 2,
+   "at": 1798451445207,
+   "ms": 72089,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/first-menu+menu+menuCrash+resize+restart": {
+   "looks": 1,
+   "at": 1798414748902,
+   "ms": 76763,
+   "build": "6694da7",
+   "keys": []
+  },
+  "states/clear-resize+viewRide+tab": {
+   "looks": 1,
+   "at": 1798414776931,
+   "ms": 73498,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face1-km07-trick": {
+   "looks": 1,
+   "at": 1798414816656,
+   "ms": 39724,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face3-km07-keys": {
+   "looks": 1,
+   "at": 1798414923863,
+   "ms": 47449,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face3-km10-clumsy": {
+   "looks": 1,
+   "at": 1798414999804,
+   "ms": 34713,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face0-km04-keys": {
+   "looks": 1,
+   "at": 1798415019948,
+   "ms": 20144,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face0-km00-tunnels": {
+   "looks": 1,
+   "at": 1798415039481,
+   "ms": 16146,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face2-km03-trick": {
+   "looks": 3,
+   "at": 1798429063008,
+   "ms": 16077,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face1-km09-trick": {
+   "looks": 1,
+   "at": 1798415162416,
+   "ms": 43063,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face0-km05-trick": {
+   "looks": 1,
+   "at": 1798415177857,
+   "ms": 15441,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face2-km00-tunnels": {
+   "looks": 1,
+   "at": 1798415195370,
+   "ms": 16708,
+   "build": "6694da7",
+   "keys": []
+  },
+  "solids/ride-5-0": {
+   "looks": 1,
+   "at": 1798414082707,
+   "ms": 39056,
+   "build": "6694da7",
+   "keys": []
+  },
+  "states/quest-track": {
+   "looks": 2,
+   "at": 1798441421573,
+   "ms": 46444,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/track-twin-lips": {
+   "looks": 2,
+   "at": 1798472194053,
+   "ms": 67041,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "flicker/new-5c": {
+   "looks": 1,
+   "at": 1798414214953,
+   "ms": 99171,
+   "build": "6694da7",
+   "keys": []
+  },
+  "states/first-viewRide": {
+   "looks": 2,
+   "at": 1798451076631,
+   "ms": 73253,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km07-fast": {
+   "looks": 1,
+   "at": 1798414312575,
+   "ms": 17503,
+   "build": "6694da7",
+   "keys": []
+  },
+  "states/quest-resize+viewAir+menuCrash+heli+tab": {
+   "looks": 1,
+   "at": 1798414395759,
+   "ms": 75425,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face2-km06-straight": {
+   "looks": 1,
+   "at": 1798414442057,
+   "ms": 16995,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face3-km04-trick": {
+   "looks": 1,
+   "at": 1798414933627,
+   "ms": 30502,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face0-km10-fast": {
+   "looks": 1,
+   "at": 1798414954859,
+   "ms": 18183,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face1-km05-fast": {
+   "looks": 1,
+   "at": 1798414994015,
+   "ms": 14278,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face3-km09-careful": {
+   "looks": 1,
+   "at": 1798415032821,
+   "ms": 21320,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face0-km00-clumsy": {
+   "looks": 1,
+   "at": 1798415049583,
+   "ms": 14080,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face2-km01-clumsy": {
+   "looks": 1,
+   "at": 1798415112466,
+   "ms": 19330,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face3-km00-keys": {
+   "looks": 1,
+   "at": 1798415135323,
+   "ms": 22857,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face1-km02-keys": {
+   "looks": 1,
+   "at": 1798415169686,
+   "ms": 27395,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face3-km11-keys": {
+   "looks": 1,
+   "at": 1798415209435,
+   "ms": 30669,
+   "build": "6694da7",
+   "keys": []
+  },
+  "rides/face0-km01-tunnels": {
+   "looks": 1,
+   "at": 1798415232963,
+   "ms": 18288,
+   "build": "6694da7",
+   "keys": []
+  },
+  "states/quest-menu+crash+menuBack+viewAir": {
+   "looks": 1,
+   "at": 1798419045962,
+   "ms": 63259,
+   "build": "2759483",
+   "keys": []
+  },
+  "solids/ride-6-0": {
+   "looks": 1,
+   "at": 1798419095013,
+   "ms": 49050,
+   "build": "2759483",
+   "keys": []
+  },
+  "states/questEyes-resize+menu+viewAir": {
+   "looks": 1,
+   "at": 1798419205991,
+   "ms": 65530,
+   "build": "2759483",
+   "keys": []
+  },
+  "solids/track-gorge-rail": {
+   "looks": 1,
+   "at": 1798419271866,
+   "ms": 65875,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face2-km03-careful": {
+   "looks": 1,
+   "at": 1798419583019,
+   "ms": 24453,
+   "build": "2759483",
+   "keys": []
+  },
+  "flicker/new-6c": {
+   "looks": 1,
+   "at": 1798419205724,
+   "ms": 120765,
+   "build": "2759483",
+   "keys": []
+  },
+  "states/clear-tab+restart+restart": {
+   "looks": 1,
+   "at": 1798419230129,
+   "ms": 86309,
+   "build": "2759483",
+   "keys": []
+  },
+  "solids/ride-6-1": {
+   "looks": 1,
+   "at": 1798419267361,
+   "ms": 61637,
+   "build": "2759483",
+   "keys": []
+  },
+  "states/first-resize+menuCrash+viewRide": {
+   "looks": 1,
+   "at": 1798419353337,
+   "ms": 85976,
+   "build": "2759483",
+   "keys": []
+  },
+  "solids/track-crevasse": {
+   "looks": 1,
+   "at": 1798419404384,
+   "ms": 51047,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face2-km09-keys": {
+   "looks": 1,
+   "at": 1798419611927,
+   "ms": 62283,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face3-km11-fast": {
+   "looks": 1,
+   "at": 1798419773527,
+   "ms": 43168,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face3-km09-clumsy": {
+   "looks": 1,
+   "at": 1798419887923,
+   "ms": 40388,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face1-km08-tunnels": {
+   "looks": 1,
+   "at": 1798419931436,
+   "ms": 43513,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face0-km07-straight": {
+   "looks": 1,
+   "at": 1798419959297,
+   "ms": 27861,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face0-km02-keys": {
+   "looks": 1,
+   "at": 1798419991315,
+   "ms": 23804,
+   "build": "2759483",
+   "keys": []
+  },
+  "solids/track-glow-pipe": {
+   "looks": 1,
+   "at": 1798418945569,
+   "ms": 62462,
+   "build": "2759483",
+   "keys": []
+  },
+  "states/questEyes-viewRide+foot+tab+heli+crash": {
+   "looks": 1,
+   "at": 1798419022598,
+   "ms": 77029,
+   "build": "2759483",
+   "keys": []
+  },
+  "flicker/new-6b": {
+   "looks": 1,
+   "at": 1798419101694,
+   "ms": 202034,
+   "build": "2759483",
+   "keys": []
+  },
+  "solids/ride-6-2": {
+   "looks": 1,
+   "at": 1798419129799,
+   "ms": 107201,
+   "build": "2759483",
+   "keys": [
+    "solids/railView/merged/from-the-side",
+    "solids/iceView/order/near/from-above"
+   ]
+  },
+  "rides/face1-km03-trick": {
+   "looks": 1,
+   "at": 1798419311039,
+   "ms": 23375,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face1-km00-clumsy": {
+   "looks": 1,
+   "at": 1798419437834,
+   "ms": 16053,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face1-km02-tunnels": {
+   "looks": 1,
+   "at": 1798419459338,
+   "ms": 21504,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face0-km07-trick": {
+   "looks": 1,
+   "at": 1798419522785,
+   "ms": 12684,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face3-km07-fast": {
+   "looks": 3,
+   "at": 1798440814267,
+   "ms": 58692,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km00-tunnels": {
+   "looks": 1,
+   "at": 1798419582577,
+   "ms": 14939,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/track10": {
+   "looks": 1,
+   "at": 1798419606372,
+   "ms": 8634,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/track13": {
+   "looks": 1,
+   "at": 1798419657583,
+   "ms": 7977,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face1-km10-straight": {
+   "looks": 1,
+   "at": 1798419693220,
+   "ms": 19175,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face0-km08-tunnels": {
+   "looks": 1,
+   "at": 1798419736490,
+   "ms": 12549,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face1-km06-tunnels": {
+   "looks": 1,
+   "at": 1798419763396,
+   "ms": 22106,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face0-km01-fast": {
+   "looks": 1,
+   "at": 1798419796280,
+   "ms": 16340,
+   "build": "2759483",
+   "keys": []
+  },
+  "solids/track-skylight": {
+   "looks": 1,
+   "at": 1798419004806,
+   "ms": 56783,
+   "build": "2759483",
+   "keys": []
+  },
+  "states/clear-foot+menuBack+viewRide": {
+   "looks": 1,
+   "at": 1798419106946,
+   "ms": 80318,
+   "build": "2759483",
+   "keys": []
+  },
+  "flicker/new-6a": {
+   "looks": 1,
+   "at": 1798419159965,
+   "ms": 136013,
+   "build": "2759483",
+   "keys": []
+  },
+  "solids/ride-6-3": {
+   "looks": 1,
+   "at": 1798419172383,
+   "ms": 65437,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face3-km03-keys": {
+   "looks": 1,
+   "at": 1798419428695,
+   "ms": 32757,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face2-km06-careful": {
+   "looks": 1,
+   "at": 1798419696446,
+   "ms": 24222,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face2-km06-keys": {
+   "looks": 1,
+   "at": 1798419737165,
+   "ms": 40719,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face1-km02-careful": {
+   "looks": 1,
+   "at": 1798419765344,
+   "ms": 19544,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face1-km10-tunnels": {
+   "looks": 1,
+   "at": 1798419818013,
+   "ms": 31318,
+   "build": "2759483",
+   "keys": []
+  },
+  "rides/face1-km10-trick": {
+   "looks": 1,
+   "at": 1798419856686,
+   "ms": 30321,
+   "build": "2759483",
+   "keys": []
+  },
+  "states/classic-menuBack+heli+sled+tab": {
+   "looks": 1,
+   "at": 1798429073175,
+   "ms": 83403,
+   "build": "84a813d",
+   "keys": []
+  },
+  "flicker/new-7c": {
+   "looks": 1,
+   "at": 1798429075931,
+   "ms": 86162,
+   "build": "84a813d",
+   "keys": []
+  },
+  "solids/ride-7-0": {
+   "looks": 1,
+   "at": 1798429107705,
+   "ms": 34529,
+   "build": "84a813d",
+   "keys": []
+  },
+  "states/pageVr-crash+sled+menuBack": {
+   "looks": 1,
+   "at": 1798429190204,
+   "ms": 73347,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face3-km03-trick": {
+   "looks": 1,
+   "at": 1798429382908,
+   "ms": 40900,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face0-km03-careful": {
+   "looks": 1,
+   "at": 1798429498937,
+   "ms": 19344,
+   "build": "84a813d",
+   "keys": []
+  },
+  "states/third-heli+viewAir+crash+tab+heli": {
+   "looks": 1,
+   "at": 1798429339206,
+   "ms": 113739,
+   "build": "84a813d",
+   "keys": []
+  },
+  "solids/ride-7-1": {
+   "looks": 1,
+   "at": 1798429414917,
+   "ms": 75710,
+   "build": "84a813d",
+   "keys": []
+  },
+  "flicker/new-7b": {
+   "looks": 1,
+   "at": 1798429476877,
+   "ms": 316732,
+   "build": "84a813d",
+   "keys": []
+  },
+  "states/clear-crash+menuAir+menuCrash+crash+viewAir": {
+   "looks": 1,
+   "at": 1798429611320,
+   "ms": 111027,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face1-km01-trick": {
+   "looks": 1,
+   "at": 1798429857388,
+   "ms": 42405,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face1-km00-trick": {
+   "looks": 1,
+   "at": 1798430037303,
+   "ms": 33052,
+   "build": "84a813d",
+   "keys": []
+  },
+  "solids/track-double-barrel": {
+   "looks": 1,
+   "at": 1798428896803,
+   "ms": 39996,
+   "build": "84a813d",
+   "keys": []
+  },
+  "states/classic-menuCrash+track+menuAir+resize": {
+   "looks": 1,
+   "at": 1798428974303,
+   "ms": 77500,
+   "build": "84a813d",
+   "keys": []
+  },
+  "solids/ride-7-2": {
+   "looks": 1,
+   "at": 1798429046931,
+   "ms": 72627,
+   "build": "84a813d",
+   "keys": []
+  },
+  "flicker/new-7a": {
+   "looks": 1,
+   "at": 1798429054452,
+   "ms": 157772,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face3-km06-clumsy": {
+   "looks": 1,
+   "at": 1798429265368,
+   "ms": 15785,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face3-km06-straight": {
+   "looks": 1,
+   "at": 1798429388314,
+   "ms": 19847,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face2-km09-careful": {
+   "looks": 1,
+   "at": 1798429414758,
+   "ms": 26443,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face3-km07-straight": {
+   "looks": 1,
+   "at": 1798429465807,
+   "ms": 18777,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face2-km07-straight": {
+   "looks": 1,
+   "at": 1798429493303,
+   "ms": 21141,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face2-km09-trick": {
+   "looks": 1,
+   "at": 1798429537984,
+   "ms": 23014,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face0-km06-fast": {
+   "looks": 1,
+   "at": 1798429558435,
+   "ms": 17742,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face2-km00-fast": {
+   "looks": 1,
+   "at": 1798429598642,
+   "ms": 18440,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face0-km09-straight": {
+   "looks": 1,
+   "at": 1798429618129,
+   "ms": 16833,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face1-km05-keys": {
+   "looks": 1,
+   "at": 1798429667345,
+   "ms": 16724,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face2-km07-clumsy": {
+   "looks": 1,
+   "at": 1798429697857,
+   "ms": 21690,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face0-km02-tunnels": {
+   "looks": 1,
+   "at": 1798429728726,
+   "ms": 13736,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face1-km01-tunnels": {
+   "looks": 1,
+   "at": 1798429764372,
+   "ms": 12837,
+   "build": "84a813d",
+   "keys": []
+  },
+  "solids/track-the-long-one": {
+   "looks": 1,
+   "at": 1798428974242,
+   "ms": 43028,
+   "build": "84a813d",
+   "keys": []
+  },
+  "states/clearEyes-menuAir+heli+foot+menu": {
+   "looks": 1,
+   "at": 1798429083299,
+   "ms": 79683,
+   "build": "84a813d",
+   "keys": []
+  },
+  "solids/ride-7-3": {
+   "looks": 1,
+   "at": 1798429145430,
+   "ms": 62131,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face2-km08-tunnels": {
+   "looks": 1,
+   "at": 1798429296744,
+   "ms": 31591,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face2-km10-careful": {
+   "looks": 1,
+   "at": 1798429438059,
+   "ms": 35525,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face1-km01-keys": {
+   "looks": 3,
+   "at": 1798450630173,
+   "ms": 33012,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km00-straight": {
+   "looks": 3,
+   "at": 1798450679840,
+   "ms": 27808,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km04-keys": {
+   "looks": 1,
+   "at": 1798429726713,
+   "ms": 22434,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face0-km00-trick": {
+   "looks": 1,
+   "at": 1798429749069,
+   "ms": 16370,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face0-km11-clumsy": {
+   "looks": 1,
+   "at": 1798429786143,
+   "ms": 12220,
+   "build": "84a813d",
+   "keys": []
+  },
+  "rides/face2-km09-straight": {
+   "looks": 3,
+   "at": 1798450669082,
+   "ms": 45902,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/pageVr-foot+viewRide+resize+resize+menuAir": {
+   "looks": 1,
+   "at": 1798440841894,
+   "ms": 87527,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "flicker/new-8c": {
+   "looks": 1,
+   "at": 1798440919225,
+   "ms": 164863,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/ride-8-2": {
+   "looks": 1,
+   "at": 1798440953641,
+   "ms": 111746,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/questEyes-heli+tab+sled": {
+   "looks": 1,
+   "at": 1798441057589,
+   "ms": 88267,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km03-careful": {
+   "looks": 1,
+   "at": 1798441197429,
+   "ms": 30524,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/track00": {
+   "looks": 1,
+   "at": 1798441340728,
+   "ms": 24546,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/track12": {
+   "looks": 1,
+   "at": 1798441499604,
+   "ms": 18012,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/classic-viewRide+foot+menuAir": {
+   "looks": 1,
+   "at": 1798440960005,
+   "ms": 88116,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "flicker/new-8b": {
+   "looks": 1,
+   "at": 1798440960048,
+   "ms": 187895,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/ride-8-3": {
+   "looks": 1,
+   "at": 1798441055516,
+   "ms": 95511,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/classic-heli+menuAir+menuAir+menu+foot": {
+   "looks": 1,
+   "at": 1798441161423,
+   "ms": 105907,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km11-clumsy": {
+   "looks": 4,
+   "at": 1798472150980,
+   "ms": 60846,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/track01": {
+   "looks": 1,
+   "at": 1798441509702,
+   "ms": 26325,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/ride-8-0": {
+   "looks": 1,
+   "at": 1798440582054,
+   "ms": 38915,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/touch-foot+menuAir+menuCrash+sled": {
+   "looks": 1,
+   "at": 1798440686680,
+   "ms": 92395,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "flicker/new-8a": {
+   "looks": 1,
+   "at": 1798440787571,
+   "ms": 205517,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km06-trick": {
+   "looks": 1,
+   "at": 1798440940860,
+   "ms": 30195,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/track02": {
+   "looks": 1,
+   "at": 1798441121771,
+   "ms": 16802,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km05-careful": {
+   "looks": 3,
+   "at": 1798461443028,
+   "ms": 15389,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/track07": {
+   "looks": 1,
+   "at": 1798441303521,
+   "ms": 16113,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km03-trick": {
+   "looks": 1,
+   "at": 1798441397656,
+   "ms": 23733,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km11-straight": {
+   "looks": 1,
+   "at": 1798441428513,
+   "ms": 30857,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km04-keys": {
+   "looks": 1,
+   "at": 1798441460417,
+   "ms": 31904,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/ride-8-1": {
+   "looks": 1,
+   "at": 1798440755575,
+   "ms": 75893,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/first-menuCrash+track+menuCrash": {
+   "looks": 1,
+   "at": 1798440917197,
+   "ms": 102929,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km02-clumsy": {
+   "looks": 1,
+   "at": 1798440970868,
+   "ms": 43343,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km02-trick": {
+   "looks": 1,
+   "at": 1798441174617,
+   "ms": 34765,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/track04": {
+   "looks": 1,
+   "at": 1798441419456,
+   "ms": 22734,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/clearEyes-sled+menu+foot+sled+tab": {
+   "looks": 1,
+   "at": 1798450583204,
+   "ms": 90690,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/ride-9-2": {
+   "looks": 1,
+   "at": 1798450652032,
+   "ms": 68828,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "flicker/new-9a": {
+   "looks": 1,
+   "at": 1798450656222,
+   "ms": 163713,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/third-menuBack+menu+menu+restart+sled": {
+   "looks": 1,
+   "at": 1798450758957,
+   "ms": 79116,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km10-keys": {
+   "looks": 3,
+   "at": 1798471971655,
+   "ms": 67192,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face1-km11-careful": {
+   "looks": 3,
+   "at": 1798472238636,
+   "ms": 44582,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/track05": {
+   "looks": 1,
+   "at": 1798451059993,
+   "ms": 11447,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km11-trick": {
+   "looks": 3,
+   "at": 1798472321897,
+   "ms": 58224,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face0-km04-fast": {
+   "looks": 1,
+   "at": 1798451163944,
+   "ms": 22717,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km00-keys": {
+   "looks": 1,
+   "at": 1798451185279,
+   "ms": 21335,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km02-fast": {
+   "looks": 1,
+   "at": 1798451199181,
+   "ms": 19116,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km11-trick": {
+   "looks": 1,
+   "at": 1798451224685,
+   "ms": 25504,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km08-trick": {
+   "looks": 1,
+   "at": 1798451243966,
+   "ms": 17584,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km09-clumsy": {
+   "looks": 1,
+   "at": 1798451287013,
+   "ms": 15196,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km10-fast": {
+   "looks": 1,
+   "at": 1798451320263,
+   "ms": 33121,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km00-careful": {
+   "looks": 3,
+   "at": 1798472296521,
+   "ms": 38681,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face3-km02-trick": {
+   "looks": 1,
+   "at": 1798451385405,
+   "ms": 13907,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "flicker/new-9c": {
+   "looks": 1,
+   "at": 1798450728563,
+   "ms": 105378,
+   "build": "2dbf794",
+   "keys": [
+    "flicker/sky-light",
+    "flicker/range-light"
+   ]
+  },
+  "states/classic-restart+sled+menu": {
+   "looks": 1,
+   "at": 1798450756034,
+   "ms": 86952,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/ride-9-3": {
+   "looks": 1,
+   "at": 1798450816602,
+   "ms": 88039,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/pageVr-foot+menu+foot+foot": {
+   "looks": 1,
+   "at": 1798450891095,
+   "ms": 74493,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km08-straight": {
+   "looks": 1,
+   "at": 1798450974417,
+   "ms": 24769,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km08-straight": {
+   "looks": 1,
+   "at": 1798451163132,
+   "ms": 47068,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km01-fast": {
+   "looks": 1,
+   "at": 1798451309013,
+   "ms": 18829,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km09-careful": {
+   "looks": 1,
+   "at": 1798451328690,
+   "ms": 24389,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km05-clumsy": {
+   "looks": 1,
+   "at": 1798451412511,
+   "ms": 21232,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km03-tunnels": {
+   "looks": 1,
+   "at": 1798451458423,
+   "ms": 13215,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km11-fast": {
+   "looks": 1,
+   "at": 1798451500055,
+   "ms": 41531,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km07-clumsy": {
+   "looks": 1,
+   "at": 1798451529094,
+   "ms": 24052,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/ride-9-0": {
+   "looks": 1,
+   "at": 1798450473871,
+   "ms": 37618,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/clearEyes-track+menu+menu+resize+resize": {
+   "looks": 1,
+   "at": 1798450565162,
+   "ms": 82353,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "flicker/new-9b": {
+   "looks": 1,
+   "at": 1798450655030,
+   "ms": 181159,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km03-keys": {
+   "looks": 1,
+   "at": 1798450765494,
+   "ms": 23116,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/track09": {
+   "looks": 1,
+   "at": 1798450872751,
+   "ms": 10609,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km03-tunnels": {
+   "looks": 1,
+   "at": 1798451081423,
+   "ms": 30098,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km11-clumsy": {
+   "looks": 1,
+   "at": 1798451171775,
+   "ms": 29789,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km00-straight": {
+   "looks": 1,
+   "at": 1798451213412,
+   "ms": 21713,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km05-trick": {
+   "looks": 1,
+   "at": 1798451239003,
+   "ms": 13057,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km04-fast": {
+   "looks": 1,
+   "at": 1798451282744,
+   "ms": 21829,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km07-careful": {
+   "looks": 1,
+   "at": 1798451304041,
+   "ms": 18075,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km07-tunnels": {
+   "looks": 1,
+   "at": 1798451348931,
+   "ms": 22400,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/ride-9-1": {
+   "looks": 1,
+   "at": 1798450597160,
+   "ms": 59604,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/touch-viewAir+menu+menu": {
+   "looks": 1,
+   "at": 1798450713777,
+   "ms": 83604,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km09-trick": {
+   "looks": 1,
+   "at": 1798450821354,
+   "ms": 45317,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km07-careful": {
+   "looks": 3,
+   "at": 1798472217870,
+   "ms": 27230,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face2-km06-clumsy": {
+   "looks": 1,
+   "at": 1798451154192,
+   "ms": 27475,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/clearEyes-tab+viewAir+restart+viewAir+crash": {
+   "looks": 1,
+   "at": 1798461441104,
+   "ms": 76900,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/ride-10-1": {
+   "looks": 1,
+   "at": 1798461487789,
+   "ms": 46684,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "flicker/new-10b": {
+   "looks": 1,
+   "at": 1798461506310,
+   "ms": 142110,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/pageVr-viewAir+menuBack+resize+tab": {
+   "looks": 1,
+   "at": 1798461579732,
+   "ms": 66748,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km05-tunnels": {
+   "looks": 1,
+   "at": 1798461676764,
+   "ms": 15252,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km08-straight": {
+   "looks": 1,
+   "at": 1798461787265,
+   "ms": 32150,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km09-fast": {
+   "looks": 1,
+   "at": 1798461820135,
+   "ms": 21121,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km04-trick": {
+   "looks": 1,
+   "at": 1798461838142,
+   "ms": 18007,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km08-fast": {
+   "looks": 1,
+   "at": 1798461857177,
+   "ms": 19035,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km10-straight": {
+   "looks": 1,
+   "at": 1798461881501,
+   "ms": 24324,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km01-careful": {
+   "looks": 1,
+   "at": 1798461931109,
+   "ms": 16858,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km06-keys": {
+   "looks": 1,
+   "at": 1798461958160,
+   "ms": 21992,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km05-careful": {
+   "looks": 1,
+   "at": 1798461986878,
+   "ms": 11524,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face1-km02-straight": {
+   "looks": 1,
+   "at": 1798462011265,
+   "ms": 12266,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km08-careful": {
+   "looks": 1,
+   "at": 1798462044254,
+   "ms": 16518,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km03-straight": {
+   "looks": 1,
+   "at": 1798462084227,
+   "ms": 28523,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km01-clumsy": {
+   "looks": 1,
+   "at": 1798462111734,
+   "ms": 18962,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/track15": {
+   "looks": 1,
+   "at": 1798462143298,
+   "ms": 12490,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km05-clumsy": {
+   "looks": 1,
+   "at": 1798462179838,
+   "ms": 17972,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "flicker/new-10c": {
+   "looks": 1,
+   "at": 1798461612325,
+   "ms": 98800,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/ride-10-0": {
+   "looks": 1,
+   "at": 1798461650768,
+   "ms": 38442,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/questEyes-menuAir+restart+heli+sled+menuBack": {
+   "looks": 1,
+   "at": 1798461652362,
+   "ms": 82860,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/pageVr-track+menuCrash+crash+menuAir+menuAir": {
+   "looks": 1,
+   "at": 1798461777899,
+   "ms": 87348,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km02-keys": {
+   "looks": 2,
+   "at": 1798472575713,
+   "ms": 53329,
+   "build": "50bccc4",
+   "keys": [
+    "rides/stuck-face2-s2375-l800"
+   ]
+  },
+  "rides/face3-km04-straight": {
+   "looks": 1,
+   "at": 1798462008266,
+   "ms": 32657,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km06-careful": {
+   "looks": 2,
+   "at": 1798472570479,
+   "ms": 39869,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face3-km05-keys": {
+   "looks": 1,
+   "at": 1798462185365,
+   "ms": 26069,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km10-tunnels": {
+   "looks": 1,
+   "at": 1798462291840,
+   "ms": 40157,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km01-keys": {
+   "looks": 1,
+   "at": 1798462323815,
+   "ms": 28771,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km07-keys": {
+   "looks": 1,
+   "at": 1798462384502,
+   "ms": 39878,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km06-tunnels": {
+   "looks": 1,
+   "at": 1798462422519,
+   "ms": 38017,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/ride-10-3": {
+   "looks": 1,
+   "at": 1798461475769,
+   "ms": 78434,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/questEyes-menu+sled+sled+menu+menu": {
+   "looks": 1,
+   "at": 1798461567760,
+   "ms": 91991,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "flicker/new-10a": {
+   "looks": 1,
+   "at": 1798461666989,
+   "ms": 221523,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face0-km11-trick": {
+   "looks": 1,
+   "at": 1798461859412,
+   "ms": 25739,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km11-tunnels": {
+   "looks": 1,
+   "at": 1798462110819,
+   "ms": 64903,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "solids/ride-10-2": {
+   "looks": 1,
+   "at": 1798461427639,
+   "ms": 67341,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "states/touch-resize+restart+heli+menuAir+crash": {
+   "looks": 1,
+   "at": 1798461528554,
+   "ms": 85526,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face3-km02-careful": {
+   "looks": 1,
+   "at": 1798461721409,
+   "ms": 17263,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km03-clumsy": {
+   "looks": 1,
+   "at": 1798461863866,
+   "ms": 22280,
+   "build": "2dbf794",
+   "keys": []
+  },
+  "rides/face2-km05-keys": {
+   "looks": 2,
+   "at": 1798472462636,
+   "ms": 101847,
+   "build": "50bccc4",
+   "keys": [
+    "rides/stuck-face2-s5900-l-1425"
+   ]
+  },
+  "states/clearEyes-resize+foot+viewAir+resize": {
+   "looks": 1,
+   "at": 1798472149867,
+   "ms": 96481,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "solids/ride-11-3": {
+   "looks": 1,
+   "at": 1798472257840,
+   "ms": 107973,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "flicker/new-11b": {
+   "looks": 1,
+   "at": 1798472427092,
+   "ms": 373712,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "states/first-viewAir+menuAir+menuAir": {
+   "looks": 1,
+   "at": 1798472522384,
+   "ms": 95291,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face1-km07-fast": {
+   "looks": 1,
+   "at": 1798472732417,
+   "ms": 39847,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "flicker/new-11c": {
+   "looks": 1,
+   "at": 1798472238204,
+   "ms": 148066,
+   "build": "50bccc4",
+   "keys": [
+    "flicker/clouds-light",
+    "flicker/range-light",
+    "flicker/sky-light",
+    "flicker/far-light"
+   ]
+  },
+  "states/touch-menuAir+crash+heli+sled+menu": {
+   "looks": 1,
+   "at": 1798472263673,
+   "ms": 112692,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "solids/ride-11-2": {
+   "looks": 1,
+   "at": 1798472366815,
+   "ms": 128611,
+   "build": "50bccc4",
+   "keys": [
+    "solids/iceView/order/near/from-above"
+   ]
+  },
+  "states/questEyes-crash+menuAir+viewRide+menuAir+sled": {
+   "looks": 1,
+   "at": 1798472461042,
+   "ms": 94227,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face0-km01-careful": {
+   "looks": 1,
+   "at": 1798472824424,
+   "ms": 35135,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face0-km11-straight": {
+   "looks": 1,
+   "at": 1798472968068,
+   "ms": 32382,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face2-km04-careful": {
+   "looks": 1,
+   "at": 1798473009234,
+   "ms": 47321,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "solids/ride-11-1": {
+   "looks": 1,
+   "at": 1798471969906,
+   "ms": 65447,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "states/touch-menu+track+heli+viewRide": {
+   "looks": 1,
+   "at": 1798472085410,
+   "ms": 113755,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "flicker/new-11a": {
+   "looks": 1,
+   "at": 1798472271964,
+   "ms": 302058,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face1-km04-careful": {
+   "looks": 1,
+   "at": 1798472646419,
+   "ms": 34226,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "solids/ride-11-0": {
+   "looks": 1,
+   "at": 1798471977471,
+   "ms": 77798,
+   "build": "50bccc4",
+   "keys": [
+    "solids/railView/merged/from-the-side"
+   ]
+  },
+  "states/quest-track+sled+menuBack+tab+tab": {
+   "looks": 1,
+   "at": 1798472127012,
+   "ms": 95972,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face0-km08-keys": {
+   "looks": 1,
+   "at": 1798472392572,
+   "ms": 34222,
+   "build": "50bccc4",
+   "keys": []
+  },
+  "rides/face0-km01-keys": {
+   "looks": 1,
+   "at": 1798472544019,
+   "ms": 29369,
+   "build": "50bccc4",
+   "keys": []
+  }
+ },
+ "findings": {
+  "rides/stop-lift": {
+   "key": "rides/stop-lift",
+   "watcher": "rides",
+   "title": "Stopping in deep snow lifts the rider into the air",
+   "weight": 0.45,
+   "where": "view=third&start=10595&lat=39763",
+   "facts": {
+    "s": 10625,
+    "lat": 39763,
+    "what": "stopping in deep snow lifts the rider 0.65 m in one step",
+    "replay": {
+     "who": "clumsy",
+     "from": {
+      "s": 10034.203484188765,
+      "l": 39838.67892295186,
+      "v": 6.733685628511012,
+      "yaw": -0.22741243676282463
+     },
+     "to": 11034.203484188765,
+     "seed": 446210286
+    },
+    "path": [
+     "35.15s s10623.1 l39763.1 over snow -0.41 v6.9 snow",
+     "35.20s s10623.5 l39763.2 over snow -0.45 v6.3 snow",
+     "35.25s s10623.9 l39763.2 over snow -0.50 v5.6 snow",
+     "35.30s s10624.3 l39763.2 over snow -0.55 v4.9 snow",
+     "35.35s s10624.5 l39763.3 over snow -0.59 v4.2 snow",
+     "35.40s s10624.8 l39763.3 over snow -0.61 v3.5 snow",
+     "35.45s s10625.0 l39763.3 over snow -0.63 v2.9 snow",
+     "35.50s s10625.1 l39763.3 over snow -0.65 v2.2 snow"
+    ]
+   },
+   "place": "face1-km10-clumsy",
+   "first": 1798373622180,
+   "last": 1798374518584,
+   "build": "7ed79a3",
+   "seen": 17,
+   "missed": 15,
+   "back": 0,
+   "places": [
+    "face0-km01-straight",
+    "face3-km04-clumsy",
+    "face2-km11-keys",
+    "face0-km09-clumsy",
+    "face0-km10-keys",
+    "track20",
+    "face1-km07-keys",
+    "face1-km10-clumsy"
+   ]
+  },
+  "rides/hit-shut-face3-s11475-l1325": {
+   "key": "rides/hit-shut-face3-s11475-l1325",
+   "watcher": "rides",
+   "title": "A jump nobody can reach: none of 6 riders sent straight at it gets there",
+   "weight": 0.2,
+   "where": "view=third&start=11404&lat=121122",
+   "facts": {
+    "s": 11482,
+    "lat": 121122,
+    "what": "none of 6 riders sent straight at it gets there",
+    "lip": 11482,
+    "height": 4.8,
+    "speeds": [],
+    "landed": "0 of 0",
+    "ends": []
+   },
+   "place": "face3-km11-trick",
+   "first": 1798373677794,
+   "last": 1798373677794,
+   "build": "7ed79a3",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face3-km11-trick"
+   ]
+  },
+  "rides/hit-shut-face3-s11675-l1350": {
+   "key": "rides/hit-shut-face3-s11675-l1350",
+   "watcher": "rides",
+   "title": "A jump nobody can reach: none of 6 riders sent straight at it gets there",
+   "weight": 0.2,
+   "where": "view=third&start=11616&lat=121152",
+   "facts": {
+    "s": 11675,
+    "lat": 121152,
+    "what": "none of 6 riders sent straight at it gets there",
+    "lip": 11675,
+    "height": 1.1,
+    "speeds": [],
+    "landed": "0 of 0",
+    "ends": []
+   },
+   "place": "face3-km11-trick",
+   "first": 1798373677794,
+   "last": 1798373677794,
+   "build": "7ed79a3",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face3-km11-trick"
+   ]
+  },
+  "rides/hit-dead-face3-s900-l-150": {
+   "key": "rides/hit-dead-face3-s900-l-150",
+   "watcher": "rides",
+   "title": "A jump nobody lands: all 6 who flew it fell",
+   "weight": 0.3,
+   "where": "view=third&start=829&lat=119653",
+   "facts": {
+    "s": 888,
+    "lat": 119653,
+    "what": "all 6 who flew it fell",
+    "lip": 888,
+    "height": 1.1,
+    "speeds": [
+     17,
+     19,
+     21,
+     21,
+     23,
+     18
+    ],
+    "landed": "0 of 6",
+    "ends": [
+     "tree 57 m past the lip",
+     "tree 58 m past the lip",
+     "tree 66 m past the lip",
+     "tree 58 m past the lip",
+     "tree 58 m past the lip",
+     "tree 7 m past the lip"
+    ]
+   },
+   "place": "face3-km00-fast",
+   "first": 1798373677844,
+   "last": 1798373677844,
+   "build": "7ed79a3",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face3-km00-fast"
+   ]
+  },
+  "rides/jump-face0-s11025-l400": {
+   "key": "rides/jump-face0-s11025-l400",
+   "watcher": "rides",
+   "title": "The rider jumps from one spot to another: moved 0.09 m along and 0.80 m up in one step at 9 m/s",
+   "weight": 0.35,
+   "where": "view=third&start=11004&lat=190",
+   "facts": {
+    "s": 11034,
+    "lat": 190,
+    "what": "moved 0.09 m along and 0.80 m up in one step at 9 m/s",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 11023.891130054835,
+      "l": 192.41458999783384,
+      "v": 7.342099249362946,
+      "yaw": -0.2514958206564188
+     },
+     "to": 12023.891130054835,
+     "seed": 757983559
+    },
+    "path": [
+     "0.55s s11029.4 l191.0 over snow -0.05 v8.6 snow",
+     "0.60s s11030.0 l190.8 over snow -0.05 v8.7 snow",
+     "0.65s s11030.6 l190.7 over snow -0.05 v8.8 snow",
+     "0.70s s11031.2 l190.5 over snow -0.05 v8.9 snow",
+     "0.75s s11031.8 l190.4 over snow -0.05 v9.0 snow",
+     "0.80s s11032.4 l190.2 over snow -0.05 v9.1 snow",
+     "0.85s s11033.0 l190.0 over snow -0.05 v9.2 snow",
+     "0.90s s11033.7 l189.9 over snow -0.05 v9.3 snow"
+    ],
+    "others": "5 of 6"
+   },
+   "place": "face0-km11-keys",
+   "first": 1798374052576,
+   "last": 1798374052576,
+   "build": "7ed79a3",
+   "seen": 1,
+   "missed": 4,
+   "back": 0,
+   "places": [
+    "face0-km11-keys"
+   ]
+  },
+  "rides/jump-face0-s1425-l-600": {
+   "key": "rides/jump-face0-s1425-l-600",
+   "watcher": "rides",
+   "title": "The rider jumps from one spot to another: moved 0.22 m along and 0.81 m up in one step at 21 m/s",
+   "weight": 0.26,
+   "where": "view=third&start=1367&lat=-796",
+   "facts": {
+    "s": 1414,
+    "lat": -796,
+    "what": "moved 0.22 m along and 0.81 m up in one step at 21 m/s",
+    "replay": {
+     "who": "straight",
+     "from": {
+      "s": 1140.6718264333904,
+      "l": -809.6157367604972,
+      "v": 7.846368173137307,
+      "yaw": 0.2645909117069095
+     },
+     "to": 2140.6718264333904,
+     "seed": 378125006
+    },
+    "path": [
+     "14.25s s1402.9 l-796.2 over snow -0.04 v22.5 snow",
+     "14.30s s1404.5 l-796.2 over snow -0.04 v22.3 snow",
+     "14.35s s1406.1 l-796.2 over snow -0.04 v22.0 snow",
+     "14.40s s1407.6 l-796.2 over snow -0.04 v21.8 snow",
+     "14.45s s1409.2 l-796.3 over snow -0.04 v21.5 snow",
+     "14.50s s1410.7 l-796.3 over snow -0.04 v21.4 snow",
+     "14.55s s1412.2 l-796.3 over snow -0.04 v21.2 snow",
+     "14.60s s1413.7 l-796.3 over snow -0.04 v21.0 snow"
+    ],
+    "others": "3 of 6"
+   },
+   "place": "face0-km01-straight",
+   "first": 1798374079850,
+   "last": 1798374079850,
+   "build": "7ed79a3",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face0-km01-straight"
+   ]
+  },
+  "rides/stuck-face2-s11275-l975": {
+   "key": "rides/stuck-face2-s11275-l975",
+   "watcher": "rides",
+   "title": "A hollow that holds the rider: 13 s without getting 8 m further",
+   "weight": 0.49,
+   "where": "view=third&start=11272&lat=80779",
+   "facts": {
+    "s": 11270,
+    "lat": 80781,
+    "what": "13 s without getting 8 m further",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 11017.08846812835,
+      "l": 80843.46289573185,
+      "v": 8.572551211807877,
+      "yaw": 0.14229507534764707
+     },
+     "to": 12017.08846812835,
+     "seed": 70768265
+    },
+    "path": [
+     "51.35s s11270.5 l80780.6 over snow -0.55 v1.8 snow",
+     "51.40s s11270.5 l80780.7 over snow -0.55 v1.8 snow",
+     "51.45s s11270.4 l80780.7 over snow -0.54 v1.8 snow",
+     "51.50s s11270.4 l80780.8 over snow -0.54 v1.7 snow",
+     "51.55s s11270.3 l80780.9 over snow -0.54 v1.7 snow",
+     "51.60s s11270.2 l80780.9 over snow -0.54 v1.7 snow",
+     "51.65s s11270.2 l80781.0 over snow -0.54 v1.6 snow",
+     "51.70s s11270.1 l80781.1 over snow -0.54 v1.6 snow"
+    ],
+    "others": "3 of 6"
+   },
+   "place": "face2-km11-keys",
+   "first": 1798374113929,
+   "last": 1798374113929,
+   "build": "7ed79a3",
+   "seen": 1,
+   "missed": 10,
+   "back": 0,
+   "places": [
+    "face2-km11-keys"
+   ]
+  },
+  "rides/stuck-face0-s10300-l225": {
+   "key": "rides/stuck-face0-s10300-l225",
+   "watcher": "rides",
+   "title": "A hollow that holds the rider: 14 s without getting 8 m further",
+   "weight": 0.4,
+   "where": "view=third&start=10304&lat=20",
+   "facts": {
+    "s": 10304,
+    "lat": 20,
+    "what": "14 s without getting 8 m further",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 10055.215492844582,
+      "l": 30.71035547735596,
+      "v": 9.836977736558765,
+      "yaw": -0.12067235950380563
+     },
+     "to": 11055.215492844582,
+     "seed": 234036939
+    },
+    "path": [
+     "64.75s s10303.8 l19.7 over snow 0.00 v0.0 snow",
+     "64.80s s10303.8 l19.7 over snow 0.00 v0.0 snow",
+     "64.85s s10303.8 l19.7 over snow 0.00 v0.0 snow",
+     "64.90s s10303.8 l19.7 over snow 0.00 v0.0 snow",
+     "64.95s s10303.8 l19.7 over snow 0.00 v0.0 snow",
+     "65.00s s10303.8 l19.7 over snow 0.00 v0.0 snow",
+     "65.05s s10303.9 l19.7 over snow -0.56 v3.1 snow",
+     "65.10s s10304.0 l19.7 over snow -0.58 v3.2 snow"
+    ],
+    "others": "2 of 6",
+    "held": [
+     24
+    ]
+   },
+   "place": "face0-km10-keys",
+   "first": 1798374160955,
+   "last": 1798374160955,
+   "build": "7ed79a3",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face0-km10-keys"
+   ]
+  },
+  "solids/railView/merged/from-the-side": {
+   "key": "solids/railView/merged/from-the-side",
+   "watcher": "solids",
+   "title": "The rider goes through railView/merged (riding into it)",
+   "weight": 0.9,
+   "where": "start=11333&lat=-150",
+   "facts": {
+    "through": 1,
+    "throws": 1,
+    "deep": 0.97,
+    "spots": "feature:kind:rail",
+    "seen": "view=third&debug=1&start=9639&lat=-186"
+   },
+   "picture": "solids-ride-11-0-railView-merged-from-the-side.jpg",
+   "place": "ride-11-0",
+   "first": 1798373708839,
+   "last": 1798471977471,
+   "build": "50bccc4",
+   "seen": 4,
+   "missed": 0,
+   "back": 2,
+   "places": [
+    "wood",
+    "ride-4-2",
+    "ride-6-2",
+    "ride-11-0"
+   ]
+  },
+  "solids/chairlift/from-above": {
+   "key": "solids/chairlift/from-above",
+   "watcher": "solids",
+   "title": "The rider goes through chairlift (falling onto it)",
+   "weight": 0.73,
+   "where": "start=1116&lat=227",
+   "facts": {
+    "through": 12,
+    "throws": 14,
+    "deep": 0.79,
+    "spots": "lift:__lifts:0",
+    "seen": "view=third&debug=1&start=600&lat=0",
+    "heights": "1.5 2 3 3.5 5 5.5 6 7.5"
+   },
+   "picture": "solids-chairlift-top-chairlift-from-above.jpg",
+   "place": "chairlift-top",
+   "first": 1798373736462,
+   "last": 1798373736462,
+   "build": "7ed79a3",
+   "seen": 1,
+   "missed": 10,
+   "back": 0,
+   "places": [
+    "chairlift-top"
+   ]
+  },
+  "solids/chairlift/from-the-side": {
+   "key": "solids/chairlift/from-the-side",
+   "watcher": "solids",
+   "title": "The rider goes through chairlift (riding into it)",
+   "weight": 0.9,
+   "where": "start=1097&lat=235",
+   "facts": {
+    "through": 14,
+    "throws": 14,
+    "deep": 1.38,
+    "spots": "lift:__lifts:0",
+    "seen": "view=third&debug=1&start=600&lat=0"
+   },
+   "picture": "solids-chairlift-top-chairlift-from-the-side.jpg",
+   "place": "chairlift-top",
+   "first": 1798373736462,
+   "last": 1798373736462,
+   "build": "7ed79a3",
+   "seen": 1,
+   "missed": 10,
+   "back": 0,
+   "places": [
+    "chairlift-top"
+   ]
+  },
+  "solids/terrainView/iceBlocks/from-above": {
+   "key": "solids/terrainView/iceBlocks/from-above",
+   "watcher": "solids",
+   "title": "The rider goes through terrainView/iceBlocks (falling onto it)",
+   "weight": 0.49,
+   "where": "start=1147&lat=190",
+   "facts": {
+    "through": 5,
+    "throws": 14,
+    "deep": 1.52,
+    "spots": "lift:__lifts:tower",
+    "seen": "view=third&debug=1&start=600&lat=0",
+    "heights": "1.5 2 2.5"
+   },
+   "picture": "solids-chairlift-top-terrainView-iceBlocks-from-above.jpg",
+   "place": "chairlift-top",
+   "first": 1798373736462,
+   "last": 1798373799982,
+   "build": "7ed79a3",
+   "seen": 2,
+   "missed": 10,
+   "back": 0,
+   "places": [
+    "chairlift-top",
+    "ride-1-0"
+   ]
+  },
+  "solids/terrainView/iceBlocks/from-the-side": {
+   "key": "solids/terrainView/iceBlocks/from-the-side",
+   "watcher": "solids",
+   "title": "The rider goes through terrainView/iceBlocks (riding into it)",
+   "weight": 0.44,
+   "where": "start=4945&lat=-113",
+   "facts": {
+    "through": 2,
+    "throws": 14,
+    "deep": 2.35,
+    "spots": "near:rock",
+    "seen": "view=third&debug=1&start=4353&lat=-186"
+   },
+   "picture": "solids-ride-3-0-terrainView-iceBlocks-from-the-side.jpg",
+   "place": "ride-3-0",
+   "first": 1798373736462,
+   "last": 1798407372494,
+   "build": "5ce26f5",
+   "seen": 2,
+   "missed": 9,
+   "back": 0,
+   "places": [
+    "chairlift-top",
+    "ride-3-0"
+   ]
+  },
+  "rides/jump-face3-s9725-l-1200": {
+   "key": "rides/jump-face3-s9725-l-1200",
+   "watcher": "rides",
+   "title": "The rider jumps from one spot to another: moved 0.21 m along and 0.80 m up in one step at 20 m/s",
+   "weight": 0.21,
+   "where": "view=third&start=9732&lat=118608",
+   "facts": {
+    "s": 9733,
+    "lat": 118593,
+    "what": "moved 0.21 m along and 0.80 m up in one step at 20 m/s",
+    "replay": {
+     "who": "straight",
+     "from": {
+      "s": 9083.782854664605,
+      "l": 118581.11032516496,
+      "v": 9.92458418989554,
+      "yaw": 0.08486838229000568
+     },
+     "to": 10083.782854664605,
+     "seed": 659213149
+    },
+    "path": [
+     "52.70s s9731.8 l118600.2 over snow -0.19 v18.9 snow",
+     "52.75s s9731.9 l118599.3 over snow -0.19 v19.1 snow",
+     "52.80s s9732.1 l118598.3 over snow -0.19 v19.3 snow",
+     "52.85s s9732.2 l118597.3 over snow -0.19 v19.5 snow",
+     "52.90s s9732.3 l118596.2 over snow -0.19 v19.6 snow",
+     "52.95s s9732.5 l118595.2 over snow -0.19 v19.8 snow",
+     "53.00s s9732.7 l118594.1 over snow -0.18 v19.9 snow",
+     "53.05s s9733.0 l118593.0 over snow -0.18 v19.8 snow"
+    ],
+    "others": "2 of 6"
+   },
+   "place": "face3-km09-straight",
+   "first": 1798374437307,
+   "last": 1798374437307,
+   "build": "7ed79a3",
+   "seen": 1,
+   "missed": 4,
+   "back": 0,
+   "places": [
+    "face3-km09-straight"
+   ]
+  },
+  "rides/stuck-face2-s11050-l-1300": {
+   "key": "rides/stuck-face2-s11050-l-1300",
+   "watcher": "rides",
+   "title": "A hollow that holds the rider: 17 s without getting 8 m further",
+   "weight": 0.75,
+   "where": "view=third&start=11061&lat=78490",
+   "facts": {
+    "s": 11061,
+    "lat": 78490,
+    "what": "17 s without getting 8 m further",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 11045.629963511601,
+      "l": 78490.62737857994,
+      "v": 10.416926914360374,
+      "yaw": -0.06306751049123704
+     },
+     "to": 12045.629963511601,
+     "seed": 848876576
+    },
+    "path": [
+     "12.35s s11060.8 l78490.4 over snow -0.95 v0.1 snow",
+     "12.40s s11060.8 l78490.4 over snow -0.95 v0.1 snow",
+     "12.45s s11060.8 l78490.4 over snow -0.95 v0.1 snow",
+     "12.50s s11060.8 l78490.4 over snow -0.95 v0.1 snow",
+     "12.55s s11060.8 l78490.4 over snow -0.95 v0.1 snow",
+     "12.60s s11060.8 l78490.4 over snow -0.95 v0.1 snow",
+     "12.65s s11060.8 l78490.4 over snow -0.95 v0.1 snow",
+     "12.70s s11060.8 l78490.4 over snow -0.95 v0.1 snow"
+    ],
+    "others": "6 of 6",
+    "also": [
+     "lifted-out at 11061, 78490"
+    ]
+   },
+   "place": "face2-km11-keys",
+   "first": 1798403936602,
+   "last": 1798403936602,
+   "build": "1640f12",
+   "seen": 1,
+   "missed": 9,
+   "back": 0,
+   "places": [
+    "face2-km11-keys"
+   ]
+  },
+  "rides/lifted-out-face2-s11000-l-1300": {
+   "key": "rides/lifted-out-face2-s11000-l-1300",
+   "watcher": "rides",
+   "title": "The rider gets stuck until the game puts them elsewhere: cannot get going for 4 s and is put down elsewhere by the game",
+   "weight": 0.45,
+   "where": "view=third&start=11007&lat=78491",
+   "facts": {
+    "s": 11003,
+    "lat": 78491,
+    "what": "cannot get going for 4 s and is put down elsewhere by the game",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 11045.629963511601,
+      "l": 78478.53505221267,
+      "v": 10.263562768232077,
+      "yaw": 0.279875755822286
+     },
+     "to": 12045.629963511601,
+     "seed": 573224372
+    },
+    "path": [
+     "32.25s s11004.4 l78491.1 over snow -0.93 v2.3 snow",
+     "32.30s s11004.2 l78491.1 over snow -0.93 v2.3 snow",
+     "32.35s s11004.1 l78491.1 over snow -0.93 v2.3 snow",
+     "32.40s s11004.0 l78491.1 over snow -0.93 v2.3 snow",
+     "32.45s s11003.8 l78491.1 over snow -0.93 v2.3 snow",
+     "32.50s s11003.7 l78491.1 over snow -0.93 v2.3 snow",
+     "32.55s s11003.5 l78491.1 over snow -0.93 v2.3 snow",
+     "32.60s s11003.4 l78491.1 over snow -0.93 v2.4 snow"
+    ],
+    "others": "6 of 6"
+   },
+   "place": "face2-km11-keys",
+   "first": 1798403936602,
+   "last": 1798403936602,
+   "build": "1640f12",
+   "seen": 1,
+   "missed": 9,
+   "back": 0,
+   "places": [
+    "face2-km11-keys"
+   ]
+  },
+  "solids/iceView/order/near/from-above": {
+   "key": "solids/iceView/order/near/from-above",
+   "watcher": "solids",
+   "title": "The rider goes through iceView/order/near (falling onto it)",
+   "weight": 0.49,
+   "where": "start=15641&lat=79903",
+   "facts": {
+    "through": 12,
+    "throws": 28,
+    "deep": 2.51,
+    "spots": "near:rock, near:wall",
+    "seen": "view=third&debug=1&start=15069&lat=79814",
+    "heights": "2 2.5 6.5 7 7.5"
+   },
+   "picture": "solids-ride-2-2-iceView-order-near-from-above.jpg",
+   "place": "ride-2-2",
+   "first": 1798403877951,
+   "last": 1798472366815,
+   "build": "50bccc4",
+   "seen": 4,
+   "missed": 0,
+   "back": 0,
+   "places": [
+    "ride-2-2",
+    "ride-5-1",
+    "ride-6-2",
+    "ride-11-2"
+   ]
+  },
+  "solids/iceView/order/near/from-the-side": {
+   "key": "solids/iceView/order/near/from-the-side",
+   "watcher": "solids",
+   "title": "The rider goes through iceView/order/near (riding into it)",
+   "weight": 0.48,
+   "where": "start=2568&lat=39803",
+   "facts": {
+    "through": 3,
+    "throws": 14,
+    "deep": 1.51,
+    "spots": "near:wall",
+    "seen": "view=third&debug=1&start=2405&lat=39814"
+   },
+   "picture": "solids-ride-5-1-iceView-order-near-from-the-side.jpg",
+   "place": "ride-5-1",
+   "first": 1798403877951,
+   "last": 1798414385281,
+   "build": "6694da7",
+   "seen": 3,
+   "missed": 0,
+   "back": 0,
+   "places": [
+    "ride-2-2",
+    "ride-3-2",
+    "ride-5-1"
+   ]
+  },
+  "solids/sledRide/o/fleet/batches/from-the-side": {
+   "key": "solids/sledRide/o/fleet/batches/from-the-side",
+   "watcher": "solids",
+   "title": "The rider goes through sledRide/o/fleet/batches (riding into it)",
+   "weight": 0.54,
+   "where": "start=614&lat=10",
+   "facts": {
+    "through": 1,
+    "throws": 3,
+    "deep": 1.68,
+    "spots": "sled",
+    "seen": "view=third&debug=1&start=600&lat=0&vehicledemo=1"
+   },
+   "picture": "solids-machines-sledRide-o-fleet-batches-from-the-side.jpg",
+   "place": "machines",
+   "first": 1798404112589,
+   "last": 1798404112589,
+   "build": "1640f12",
+   "seen": 1,
+   "missed": 9,
+   "back": 0,
+   "places": [
+    "machines"
+   ]
+  },
+  "solids/vehicles/cat/body/from-above": {
+   "key": "solids/vehicles/cat/body/from-above",
+   "watcher": "solids",
+   "title": "The rider goes through vehicles/cat/body (falling onto it)",
+   "weight": 0.39,
+   "where": "start=717&lat=51",
+   "facts": {
+    "through": 2,
+    "throws": 14,
+    "deep": 4.17,
+    "spots": "cat",
+    "seen": "view=third&debug=1&start=600&lat=0&vehicledemo=1",
+    "heights": "2"
+   },
+   "picture": "solids-machines-vehicles-cat-body-from-above.jpg",
+   "place": "machines",
+   "first": 1798404112589,
+   "last": 1798404112589,
+   "build": "1640f12",
+   "seen": 1,
+   "missed": 9,
+   "back": 0,
+   "places": [
+    "machines"
+   ]
+  },
+  "solids/vehicles/cat/body/from-the-side": {
+   "key": "solids/vehicles/cat/body/from-the-side",
+   "watcher": "solids",
+   "title": "The rider goes through vehicles/cat/body (riding into it)",
+   "weight": 0.55,
+   "where": "start=716&lat=47",
+   "facts": {
+    "through": 5,
+    "throws": 14,
+    "deep": 2.1,
+    "spots": "cat",
+    "seen": "view=third&debug=1&start=600&lat=0&vehicledemo=1"
+   },
+   "picture": "solids-machines-vehicles-cat-body-from-the-side.jpg",
+   "place": "machines",
+   "first": 1798404112589,
+   "last": 1798404112589,
+   "build": "1640f12",
+   "seen": 1,
+   "missed": 9,
+   "back": 0,
+   "places": [
+    "machines"
+   ]
+  },
+  "rides/nobody-face3-s8700-l600": {
+   "key": "rides/nobody-face3-s8700-l600",
+   "watcher": "rides",
+   "title": "Everybody falls here: 6 of 7 fall (impact)",
+   "weight": 0.4,
+   "where": "view=third&start=8645&lat=120399",
+   "facts": {
+    "s": 8709,
+    "lat": 120405,
+    "what": "6 of 7 fall (impact)",
+    "why": "impact",
+    "speed": 30
+   },
+   "place": "face3-km08-fast",
+   "first": 1798404664396,
+   "last": 1798404664396,
+   "build": "1640f12",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face3-km08-fast"
+   ]
+  },
+  "rides/nobody-face0-s2725-l400": {
+   "key": "rides/nobody-face0-s2725-l400",
+   "watcher": "rides",
+   "title": "Everybody falls here: 6 of 7 fall (impact)",
+   "weight": 0.4,
+   "where": "view=third&start=2658&lat=201",
+   "facts": {
+    "s": 2723,
+    "lat": 201,
+    "what": "6 of 7 fall (impact)",
+    "why": "impact",
+    "speed": 26
+   },
+   "place": "face0-km02-straight",
+   "first": 1798404499554,
+   "last": 1798404499554,
+   "build": "1640f12",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face0-km02-straight"
+   ]
+  },
+  "states/left/button-save-ride/headset": {
+   "key": "states/left/button-save-ride/headset",
+   "watcher": "states",
+   "title": "\"button Save ride\" on the screen was not there before after a ride in the headset (pageVr)",
+   "weight": 0.5,
+   "where": "view=third&emulate=1&quality=quest&seated=1&vrride=full&time=0.3&storm=0&screensaver=0 : ride > headset",
+   "facts": {
+    "metres": 0
+   },
+   "picture": "states-pageVr-headset-left-button-save-ride.jpg",
+   "place": "pageVr-headset",
+   "first": 1798408119768,
+   "last": 1798471982358,
+   "build": "50bccc4",
+   "seen": 9,
+   "missed": 0,
+   "back": 0,
+   "places": [
+    "pageVr-headset"
+   ]
+  },
+  "rides/jump-face3-s9750-l-1200": {
+   "key": "rides/jump-face3-s9750-l-1200",
+   "watcher": "rides",
+   "title": "The rider jumps from one spot to another: moved 0.23 m along and 0.79 m up in one step at 21 m/s",
+   "weight": 0.31,
+   "where": "view=third&start=9768&lat=118607",
+   "facts": {
+    "s": 9747,
+    "lat": 118593,
+    "what": "moved 0.23 m along and 0.79 m up in one step at 21 m/s",
+    "replay": {
+     "who": "straight",
+     "from": {
+      "s": 9241.35825491976,
+      "l": 118488.82051863124,
+      "v": 10.121960741467774,
+      "yaw": 0.29595695924945176
+     },
+     "to": 10241.35825491976,
+     "seed": 540271376
+    },
+    "path": [
+     "29.75s s9753.1 l118600.8 over snow -0.21 v20.4 snow",
+     "29.80s s9752.3 l118600.0 over snow -0.20 v20.5 snow",
+     "29.85s s9751.6 l118599.1 over snow -0.20 v20.6 snow",
+     "29.90s s9750.9 l118598.1 over snow -0.20 v20.7 snow",
+     "29.95s s9750.1 l118597.1 over snow -0.20 v20.8 snow",
+     "30.00s s9749.4 l118596.1 over snow -0.20 v20.9 snow",
+     "30.05s s9748.7 l118595.1 over snow -0.19 v21.0 snow",
+     "30.10s s9748.0 l118594.0 over snow -0.19 v21.0 snow"
+    ],
+    "others": "4 of 6"
+   },
+   "place": "face3-km09-straight",
+   "first": 1798407173561,
+   "last": 1798407173561,
+   "build": "5ce26f5",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face3-km09-straight"
+   ]
+  },
+  "rides/hit-dead-face3-s9975-l-1300": {
+   "key": "rides/hit-dead-face3-s9975-l-1300",
+   "watcher": "rides",
+   "title": "A jump nobody lands: all 4 who flew it fell",
+   "weight": 0.3,
+   "where": "view=third&start=9916&lat=118490",
+   "facts": {
+    "s": 9975,
+    "lat": 118490,
+    "what": "all 4 who flew it fell",
+    "lip": 9975,
+    "height": 0.8,
+    "speeds": [
+     12,
+     15,
+     16,
+     18
+    ],
+    "landed": "0 of 4",
+    "ends": [
+     "tree 108 m past the lip",
+     "tree 122 m past the lip",
+     "tree 28 m past the lip",
+     "tree 114 m past the lip"
+    ]
+   },
+   "place": "face3-km09-straight",
+   "first": 1798407173561,
+   "last": 1798407173561,
+   "build": "5ce26f5",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face3-km09-straight"
+   ]
+  },
+  "rides/hit-shut-face0-s11725-l-125": {
+   "key": "rides/hit-shut-face0-s11725-l-125",
+   "watcher": "rides",
+   "title": "A jump nobody can reach: none of 6 riders sent straight at it gets there",
+   "weight": 0.2,
+   "where": "view=third&start=11664&lat=-325",
+   "facts": {
+    "s": 11733,
+    "lat": -325,
+    "what": "none of 6 riders sent straight at it gets there",
+    "lip": 11733,
+    "height": 3.1,
+    "speeds": [],
+    "landed": "0 of 0",
+    "ends": []
+   },
+   "place": "face0-km11-keys",
+   "first": 1798407174257,
+   "last": 1798407174257,
+   "build": "5ce26f5",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face0-km11-keys"
+   ]
+  },
+  "rides/stuck-face2-s11775-l-1300": {
+   "key": "rides/stuck-face2-s11775-l-1300",
+   "watcher": "rides",
+   "title": "A hollow that holds the rider: 13 s without getting 8 m further",
+   "weight": 0.49,
+   "where": "view=third&start=11773&lat=78506",
+   "facts": {
+    "s": 11776,
+    "lat": 78508,
+    "what": "13 s without getting 8 m further",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 11242.565884138457,
+      "l": 78529.39056967734,
+      "v": 11.09230624185875,
+      "yaw": 0.051630196860060096
+     },
+     "to": 12242.565884138457,
+     "seed": 814382264
+    },
+    "path": [
+     "62.25s s11774.7 l78507.4 over snow -0.47 v3.3 snow",
+     "62.30s s11774.8 l78507.4 over snow -0.48 v3.5 snow",
+     "62.35s s11775.0 l78507.5 over snow -0.49 v3.6 snow",
+     "62.40s s11775.2 l78507.6 over snow -0.49 v3.8 snow",
+     "62.45s s11775.4 l78507.7 over snow -0.49 v4.0 snow",
+     "62.50s s11775.6 l78507.7 over snow -0.49 v4.1 snow",
+     "62.55s s11775.8 l78507.8 over snow -0.48 v4.3 snow",
+     "62.60s s11776.0 l78507.9 over snow -0.48 v4.4 snow"
+    ],
+    "others": "3 of 6"
+   },
+   "place": "face2-km11-keys",
+   "first": 1798407381309,
+   "last": 1798407381309,
+   "build": "5ce26f5",
+   "seen": 1,
+   "missed": 8,
+   "back": 0,
+   "places": [
+    "face2-km11-keys"
+   ]
+  },
+  "rides/nobody-face2-s11925-l-1225": {
+   "key": "rides/nobody-face2-s11925-l-1225",
+   "watcher": "rides",
+   "title": "Everybody falls here: 6 of 7 fall (impact)",
+   "weight": 0.4,
+   "where": "view=third&start=11901&lat=78537",
+   "facts": {
+    "s": 11913,
+    "lat": 78577,
+    "what": "6 of 7 fall (impact)",
+    "why": "impact",
+    "speed": 25
+   },
+   "place": "face2-km11-keys",
+   "first": 1798407381309,
+   "last": 1798407381309,
+   "build": "5ce26f5",
+   "seen": 1,
+   "missed": 8,
+   "back": 0,
+   "places": [
+    "face2-km11-keys"
+   ]
+  },
+  "flicker/range-light": {
+   "key": "flicker/range-light",
+   "watcher": "flicker",
+   "title": "The far range flickers while riding (new-11c, looking to the right)",
+   "weight": 0.5115918447159383,
+   "where": "view=first&start=8580&lat=39822&autopilot=1&storm=0.8",
+   "facts": {
+    "look": "-90 degrees to the left of the game's camera",
+    "kind": "riding",
+    "share": 0.5526,
+    "worstSpot": 0.56,
+    "jump": 43,
+    "thing": "range",
+    "at": [
+     32,
+     168
+    ]
+   },
+   "picture": "flicker-new-11c-riding.jpg",
+   "place": "new-11c",
+   "first": 1798407926246,
+   "last": 1798472238204,
+   "build": "50bccc4",
+   "seen": 3,
+   "missed": 0,
+   "back": 2,
+   "places": [
+    "clear-riding",
+    "new-9c",
+    "new-11c"
+   ]
+  },
+  "rides/lifted-out-face2-s275-l-100": {
+   "key": "rides/lifted-out-face2-s275-l-100",
+   "watcher": "rides",
+   "title": "The rider gets stuck until the game puts them elsewhere: cannot get going for 4 s and is put down elsewhere by the game",
+   "weight": 0.4,
+   "where": "view=third&start=272&lat=79703",
+   "facts": {
+    "s": 272,
+    "lat": 79703,
+    "what": "cannot get going for 4 s and is put down elsewhere by the game",
+    "replay": {
+     "who": "trick",
+     "from": {
+      "s": 212,
+      "l": 79766.81959536608,
+      "v": 11.485678430646658,
+      "yaw": 0.2347529573366046
+     },
+     "to": 1212,
+     "seed": 697724294
+    },
+    "path": [
+     "14.90s s272.0 l79703.4 over snow -0.49 v0.2 snow",
+     "14.95s s272.0 l79703.4 over snow -0.49 v0.3 snow",
+     "15.00s s272.0 l79703.4 over snow -0.49 v0.3 snow",
+     "15.05s s272.0 l79703.4 over snow -0.49 v0.3 snow",
+     "15.10s s271.9 l79703.4 over snow -0.49 v0.3 snow",
+     "15.15s s271.9 l79703.4 over snow -0.49 v0.3 snow",
+     "15.20s s271.9 l79703.4 over snow -0.49 v0.3 snow",
+     "15.25s s271.9 l79703.4 over snow -0.49 v0.3 snow"
+    ],
+    "others": "5 of 6"
+   },
+   "place": "face2-km00-trick",
+   "first": 1798410310577,
+   "last": 1798410310577,
+   "build": "b029e19",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face2-km00-trick"
+   ]
+  },
+  "rides/stuck-face3-s1100-l-175": {
+   "key": "rides/stuck-face3-s1100-l-175",
+   "watcher": "rides",
+   "title": "A hollow that holds the rider: 14 s without getting 8 m further",
+   "weight": 0.75,
+   "where": "view=third&start=1095&lat=119621",
+   "facts": {
+    "s": 1096,
+    "lat": 119618,
+    "what": "14 s without getting 8 m further",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 1067.8027740796097,
+      "l": 119582.93304125042,
+      "v": 11.38036403618753,
+      "yaw": 0.2678732483647764
+     },
+     "to": 2067.8027740796097,
+     "seed": 106680614
+    },
+    "path": [
+     "30.75s s1095.7 l119618.8 over snow -0.51 v2.4 snow",
+     "30.80s s1095.8 l119618.7 over snow -0.50 v2.5 snow",
+     "30.85s s1095.8 l119618.6 over snow -0.50 v2.5 snow",
+     "30.90s s1095.9 l119618.5 over snow -0.50 v2.5 snow",
+     "30.95s s1095.9 l119618.4 over snow -0.50 v2.5 snow",
+     "31.00s s1096.0 l119618.2 over snow -0.50 v2.5 snow",
+     "31.05s s1096.0 l119618.1 over snow -0.50 v2.6 snow",
+     "31.10s s1096.1 l119618.0 over snow -0.50 v2.6 snow"
+    ],
+    "others": "6 of 6"
+   },
+   "place": "face3-km01-keys",
+   "first": 1798410391034,
+   "last": 1798410391034,
+   "build": "b029e19",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face3-km01-keys"
+   ]
+  },
+  "rides/lifted-out-face3-s1100-l-225": {
+   "key": "rides/lifted-out-face3-s1100-l-225",
+   "watcher": "rides",
+   "title": "The rider gets stuck until the game puts them elsewhere: cannot get going for 4 s and is put down elsewhere by the game",
+   "weight": 0.45,
+   "where": "view=third&start=1101&lat=119567",
+   "facts": {
+    "s": 1103,
+    "lat": 119569,
+    "what": "cannot get going for 4 s and is put down elsewhere by the game",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 1067.8027740796097,
+      "l": 119560.34498779298,
+      "v": 8.128002920653671,
+      "yaw": 0.23679135474376378
+     },
+     "to": 2067.8027740796097,
+     "seed": 828310426
+    },
+    "path": [
+     "13.25s s1102.2 l119568.4 over snow -0.61 v2.0 snow",
+     "13.30s s1102.2 l119568.4 over snow -0.62 v2.0 snow",
+     "13.35s s1102.3 l119568.5 over snow -0.62 v2.1 snow",
+     "13.40s s1102.4 l119568.6 over snow -0.62 v2.1 snow",
+     "13.45s s1102.5 l119568.7 over snow -0.62 v2.2 snow",
+     "13.50s s1102.6 l119568.7 over snow -0.62 v2.2 snow",
+     "13.55s s1102.7 l119568.8 over snow -0.61 v2.3 snow",
+     "13.60s s1102.8 l119568.9 over snow -0.61 v2.3 snow"
+    ],
+    "others": "6 of 6"
+   },
+   "place": "face3-km01-keys",
+   "first": 1798410391034,
+   "last": 1798410391034,
+   "build": "b029e19",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face3-km01-keys"
+   ]
+  },
+  "rides/jump-face1-s8300-l-425": {
+   "key": "rides/jump-face1-s8300-l-425",
+   "watcher": "rides",
+   "title": "The rider jumps from one spot to another: moved 0.22 m along and -0.93 m up in one step at 28 m/s",
+   "weight": 0.21,
+   "where": "view=third&start=8255&lat=39378",
+   "facts": {
+    "s": 8301,
+    "lat": 39374,
+    "what": "moved 0.22 m along and -0.93 m up in one step at 28 m/s",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 8163.750269741286,
+      "l": 39459.792473633315,
+      "v": 8.285697996150702,
+      "yaw": -0.18728502192534505
+     },
+     "to": 9163.750269741286,
+     "seed": 403323856
+    },
+    "path": [
+     "9.05s s8289.6 l39375.2 over snow -0.19 v27.3 snow",
+     "9.10s s8291.2 l39375.1 over snow -0.19 v27.3 snow",
+     "9.15s s8292.7 l39375.0 over snow -0.19 v27.4 snow",
+     "9.20s s8294.3 l39374.9 over snow -0.19 v27.5 snow",
+     "9.25s s8295.8 l39374.8 over snow -0.20 v27.5 snow",
+     "9.30s s8297.4 l39374.7 over snow -0.20 v27.6 snow",
+     "9.35s s8298.9 l39374.6 over snow -0.20 v27.6 snow",
+     "9.40s s8300.5 l39374.5 over snow -0.21 v27.7 snow"
+    ],
+    "others": "2 of 6"
+   },
+   "place": "face1-km08-keys",
+   "first": 1798410652531,
+   "last": 1798410652531,
+   "build": "b029e19",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face1-km08-keys"
+   ]
+  },
+  "flicker/range": {
+   "key": "flicker/range",
+   "watcher": "flicker",
+   "title": "The far range flickers as the camera moves a little (side-1, looking ahead)",
+   "weight": 0.42743041721945996,
+   "where": "view=third&start=2200&lat=39814",
+   "facts": {
+    "look": "0 degrees to the left of the game's camera",
+    "kind": "fine",
+    "share": 0.0146,
+    "worstSpot": 0.1,
+    "jump": 64,
+    "thing": "range",
+    "at": [
+     560,
+     168
+    ]
+   },
+   "picture": "flicker-side-1-fine.jpg",
+   "place": "side-1",
+   "first": 1798410641202,
+   "last": 1798410641202,
+   "build": "b029e19",
+   "seen": 1,
+   "missed": 6,
+   "back": 0,
+   "places": [
+    "side-1"
+   ]
+  },
+  "rides/stuck-face2-s4700-l1225": {
+   "key": "rides/stuck-face2-s4700-l1225",
+   "watcher": "rides",
+   "title": "A hollow that holds the rider: 15 s without getting 8 m further",
+   "weight": 0.66,
+   "where": "view=third&start=4692&lat=81016",
+   "facts": {
+    "s": 4691,
+    "lat": 81015,
+    "what": "15 s without getting 8 m further",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 4617,
+      "l": 81016,
+      "v": 12.584171888418496,
+      "yaw": 0,
+      "y": -2411.17670155003
+     },
+     "to": 4742,
+     "seconds": 40,
+     "seed": 381064972
+    },
+    "path": [
+     "36.90s s4691.4 l81015.7 over snow -0.67 v0.7 snow",
+     "36.95s s4691.3 l81015.7 over snow -0.67 v0.8 snow",
+     "37.00s s4691.3 l81015.6 over snow -0.67 v0.9 snow",
+     "37.05s s4691.3 l81015.6 over snow -0.67 v0.9 snow",
+     "37.10s s4691.2 l81015.6 over snow -0.67 v1.0 snow",
+     "37.15s s4691.2 l81015.5 over snow -0.66 v1.1 snow",
+     "37.20s s4691.1 l81015.5 over snow -0.66 v1.2 snow",
+     "37.25s s4691.1 l81015.4 over snow -0.66 v1.2 snow"
+    ],
+    "others": "5 of 6",
+    "held": [
+     31
+    ]
+   },
+   "place": "face2-km04-tunnels",
+   "first": 1798411232231,
+   "last": 1798411232231,
+   "build": "b029e19",
+   "seen": 1,
+   "missed": 3,
+   "back": 0,
+   "places": [
+    "face2-km04-tunnels"
+   ]
+  },
+  "rides/stuck-face2-s11600-l1275": {
+   "key": "rides/stuck-face2-s11600-l1275",
+   "watcher": "rides",
+   "title": "A hollow that holds the rider: 12 s without getting 8 m further",
+   "weight": 0.57,
+   "where": "view=third&start=11602&lat=81066",
+   "facts": {
+    "s": 11599,
+    "lat": 81069,
+    "what": "12 s without getting 8 m further",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 11125.204117386602,
+      "l": 81012.02693621026,
+      "v": 6.777873108163476,
+      "yaw": -0.27821024442091585
+     },
+     "to": 12125.204117386602,
+     "seed": 447521752
+    },
+    "path": [
+     "50.75s s11600.7 l81067.4 over snow -0.46 v6.2 snow",
+     "50.80s s11600.6 l81067.6 over snow -0.44 v6.6 snow",
+     "50.85s s11600.4 l81067.7 over snow -0.42 v6.9 snow",
+     "50.90s s11600.2 l81068.0 over snow -0.40 v7.2 snow",
+     "50.95s s11600.0 l81068.2 over snow -0.38 v7.5 snow",
+     "51.00s s11599.8 l81068.4 over snow -0.36 v7.8 snow",
+     "51.05s s11599.6 l81068.7 over snow -0.33 v8.1 snow",
+     "51.10s s11599.3 l81068.9 over snow -0.31 v8.4 snow"
+    ],
+    "others": "4 of 6",
+    "held": [
+     19
+    ],
+    "also": [
+     "jump at 11627, 81044",
+     "nobody at 11594, 81064"
+    ]
+   },
+   "place": "face2-km11-keys",
+   "first": 1798410028741,
+   "last": 1798410028741,
+   "build": "b029e19",
+   "seen": 1,
+   "missed": 7,
+   "back": 0,
+   "places": [
+    "face2-km11-keys"
+   ]
+  },
+  "rides/lifted-out-face2-s11275-l1175": {
+   "key": "rides/lifted-out-face2-s11275-l1175",
+   "watcher": "rides",
+   "title": "The rider gets stuck until the game puts them elsewhere: cannot get going for 4 s and is put down elsewhere by the game",
+   "weight": 0.45,
+   "where": "view=third&start=11263&lat=80969",
+   "facts": {
+    "s": 11263,
+    "lat": 80969,
+    "what": "cannot get going for 4 s and is put down elsewhere by the game",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 11125.204117386602,
+      "l": 81035.12027331025,
+      "v": 7.111021426040679,
+      "yaw": -0.05634103501215577
+     },
+     "to": 12125.204117386602,
+     "seed": 135783530
+    },
+    "path": [
+     "15.90s s11262.9 l80968.9 over snow -0.49 v0.4 snow",
+     "15.95s s11262.9 l80968.9 over snow -0.49 v0.4 snow",
+     "16.00s s11262.9 l80968.9 over snow -0.49 v0.4 snow",
+     "16.05s s11262.9 l80968.9 over snow -0.49 v0.4 snow",
+     "16.10s s11263.0 l80968.9 over snow -0.49 v0.5 snow",
+     "16.15s s11263.0 l80968.9 over snow -0.49 v0.5 snow",
+     "16.20s s11263.0 l80968.9 over snow -0.49 v0.5 snow",
+     "16.25s s11263.0 l80968.9 over snow -0.49 v0.5 snow"
+    ],
+    "others": "6 of 6"
+   },
+   "place": "face2-km11-keys",
+   "first": 1798410028741,
+   "last": 1798410028741,
+   "build": "b029e19",
+   "seen": 1,
+   "missed": 7,
+   "back": 0,
+   "places": [
+    "face2-km11-keys"
+   ]
+  },
+  "rides/hit-shut-face2-s11725-l1275": {
+   "key": "rides/hit-shut-face2-s11725-l1275",
+   "watcher": "rides",
+   "title": "A jump nobody can reach: none of 9 riders sent at it gets there",
+   "weight": 0.2,
+   "where": "view=third&start=11664&lat=81078",
+   "facts": {
+    "s": 11719,
+    "lat": 81078,
+    "what": "none of 9 riders sent at it gets there",
+    "lip": 11719,
+    "height": 3.1,
+    "speeds": [],
+    "landed": "0 of 0",
+    "ends": []
+   },
+   "place": "face2-km11-keys",
+   "first": 1798410028741,
+   "last": 1798414115782,
+   "build": "6694da7",
+   "seen": 2,
+   "missed": 6,
+   "back": 0,
+   "places": [
+    "face2-km11-keys"
+   ]
+  },
+  "rides/hit-shut-face2-s11975-l1325": {
+   "key": "rides/hit-shut-face2-s11975-l1325",
+   "watcher": "rides",
+   "title": "A jump nobody can reach: none of 9 riders sent at it gets there",
+   "weight": 0.2,
+   "where": "view=third&start=11924&lat=81131",
+   "facts": {
+    "s": 11984,
+    "lat": 81131,
+    "what": "none of 9 riders sent at it gets there",
+    "lip": 11984,
+    "height": 4.8,
+    "speeds": [],
+    "landed": "0 of 0",
+    "ends": []
+   },
+   "place": "face2-km11-keys",
+   "first": 1798410028741,
+   "last": 1798410028741,
+   "build": "b029e19",
+   "seen": 1,
+   "missed": 7,
+   "back": 0,
+   "places": [
+    "face2-km11-keys"
+   ]
+  },
+  "rides/stuck-face1-s9700-l-1000": {
+   "key": "rides/stuck-face1-s9700-l-1000",
+   "watcher": "rides",
+   "title": "A hollow that holds the rider: 16 s without getting 8 m further",
+   "weight": 0.66,
+   "where": "view=third&start=9691&lat=38804",
+   "facts": {
+    "s": 9691,
+    "lat": 38808,
+    "what": "16 s without getting 8 m further",
+    "replay": {
+     "who": "careful",
+     "from": {
+      "s": 9003.581517143175,
+      "l": 38751.15076614284,
+      "v": 8.512155975680798,
+      "yaw": 0.20925874058157204
+     },
+     "to": 10003.581517143175,
+     "seed": 290481004
+    },
+    "path": [
+     "45.75s s9689.9 l38806.7 over snow -0.53 v4.0 snow",
+     "45.80s s9690.0 l38806.9 over snow -0.53 v4.0 snow",
+     "45.85s s9690.0 l38807.1 over snow -0.52 v4.1 snow",
+     "45.90s s9690.1 l38807.3 over snow -0.52 v4.1 snow",
+     "45.95s s9690.2 l38807.5 over snow -0.52 v4.0 snow",
+     "46.00s s9690.3 l38807.7 over snow -0.52 v4.0 snow",
+     "46.05s s9690.4 l38807.9 over snow -0.52 v4.0 snow",
+     "46.10s s9690.5 l38808.1 over snow -0.52 v3.9 snow"
+    ],
+    "others": "5 of 6",
+    "also": [
+     "stuck at 9710, 38872"
+    ]
+   },
+   "place": "face1-km09-careful",
+   "first": 1798415052776,
+   "last": 1798415052776,
+   "build": "6694da7",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face1-km09-careful"
+   ]
+  },
+  "rides/unseen-solid-face2-s5525-l975": {
+   "key": "rides/unseen-solid-face2-s5525-l975",
+   "watcher": "rides",
+   "title": "The rider hits something that is not there: fell over a rock that is not there",
+   "weight": 0.45,
+   "where": "view=third&start=5475&lat=80785",
+   "facts": {
+    "s": 5524,
+    "lat": 80785,
+    "what": "fell over a rock that is not there",
+    "replay": {
+     "who": "clumsy",
+     "from": {
+      "s": 5172.130470862612,
+      "l": 80832.13231435932,
+      "v": 6.645264700055122,
+      "yaw": 0.046623915899544954
+     },
+     "to": 6172.130470862612,
+     "seed": 633390417
+    },
+    "path": [
+     "19.50s s5511.0 l80784.2 over snow 0.00 v28.2 snow",
+     "19.55s s5512.8 l80784.2 over snow 0.00 v28.2 snow",
+     "19.60s s5514.6 l80784.2 over snow 0.00 v28.2 snow",
+     "19.65s s5516.4 l80784.3 over snow 0.00 v28.2 snow",
+     "19.70s s5518.2 l80784.4 over snow 0.00 v28.2 snow",
+     "19.75s s5520.0 l80784.4 over snow 0.00 v28.3 snow",
+     "19.80s s5521.7 l80784.5 over snow 0.00 v28.3 snow",
+     "19.85s s5523.5 l80784.6 over snow 0.00 v28.4 snow"
+    ],
+    "others": "2 of 6"
+   },
+   "place": "face2-km05-clumsy",
+   "first": 1798415204011,
+   "last": 1798415204011,
+   "build": "6694da7",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face2-km05-clumsy"
+   ]
+  },
+  "rides/nobody-face2-s8450-l800": {
+   "key": "rides/nobody-face2-s8450-l800",
+   "watcher": "rides",
+   "title": "Everybody falls here: 6 of 7 fall (impact)",
+   "weight": 0.4,
+   "where": "view=third&start=8389&lat=80585",
+   "facts": {
+    "s": 8443,
+    "lat": 80594,
+    "what": "6 of 7 fall (impact)",
+    "why": "impact",
+    "speed": 24,
+    "passed": "3 of 8 from 40 m further up"
+   },
+   "place": "face2-km08-keys",
+   "first": 1798414606244,
+   "last": 1798414606244,
+   "build": "6694da7",
+   "seen": 1,
+   "missed": 3,
+   "back": 0,
+   "places": [
+    "face2-km08-keys"
+   ]
+  },
+  "rides/lifted-out-face1-s6900-l1400": {
+   "key": "rides/lifted-out-face1-s6900-l1400",
+   "watcher": "rides",
+   "title": "The rider gets stuck until the game puts them elsewhere: cannot get going for 4 s and is put down elsewhere by the game",
+   "weight": 0.34,
+   "where": "view=third&start=6900&lat=41202",
+   "facts": {
+    "s": 6900,
+    "lat": 41201,
+    "what": "cannot get going for 4 s and is put down elsewhere by the game",
+    "replay": {
+     "who": "fast",
+     "from": {
+      "s": 6165.302755776793,
+      "l": 41156.97581368475,
+      "v": 7.885238233488053,
+      "yaw": -0.10594872459769249
+     },
+     "to": 7165.302755776793,
+     "seed": 534595598
+    },
+    "path": [
+     "36.30s s6900.4 l41202.0 over snow -0.72 v3.3 snow",
+     "36.35s s6900.3 l41201.8 over snow -0.72 v3.4 snow",
+     "36.40s s6900.3 l41201.7 over snow -0.72 v3.5 snow",
+     "36.45s s6900.3 l41201.5 over snow -0.71 v3.5 snow",
+     "36.50s s6900.2 l41201.3 over snow -0.71 v3.6 snow",
+     "36.55s s6900.2 l41201.1 over snow -0.70 v3.6 snow",
+     "36.60s s6900.2 l41201.0 over snow -0.70 v3.7 snow",
+     "36.65s s6900.2 l41200.8 over snow -0.69 v3.7 snow"
+    ],
+    "others": "4 of 6"
+   },
+   "place": "face1-km06-fast",
+   "first": 1798414817677,
+   "last": 1798414817677,
+   "build": "6694da7",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face1-km06-fast"
+   ]
+  },
+  "rides/jump-face1-s11725-l175": {
+   "key": "rides/jump-face1-s11725-l175",
+   "watcher": "rides",
+   "title": "The rider jumps from one spot to another: moved 0.12 m along and 1.41 m up in one step at 12 m/s",
+   "weight": 0.26,
+   "where": "view=third&start=11726&lat=39976",
+   "facts": {
+    "s": 11728,
+    "lat": 39971,
+    "what": "moved 0.12 m along and 1.41 m up in one step at 12 m/s",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 11015.629243629519,
+      "l": 39838.0142884163,
+      "v": 8.559338594321162,
+      "yaw": -0.23540741843171417
+     },
+     "to": 12015.629243629519,
+     "seed": 145579671
+    },
+    "path": [
+     "46.40s s11731.1 l39969.6 over snow -0.14 v12.5 snow",
+     "46.45s s11731.0 l39969.6 over snow -0.15 v12.8 snow",
+     "46.50s s11730.9 l39969.7 over snow -0.18 v13.1 snow",
+     "46.55s s11730.8 l39969.7 over snow -0.21 v13.3 snow",
+     "46.60s s11730.5 l39969.8 over snow -0.24 v13.4 snow",
+     "46.65s s11730.0 l39969.9 over snow -0.27 v13.1 snow",
+     "46.70s s11729.4 l39970.0 over snow -0.30 v12.6 snow",
+     "46.75s s11728.6 l39970.3 over snow -0.34 v12.1 snow"
+    ],
+    "others": "3 of 6"
+   },
+   "place": "face1-km11-keys",
+   "first": 1798415117299,
+   "last": 1798415117299,
+   "build": "6694da7",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face1-km11-keys"
+   ]
+  },
+  "rides/nobody-face3-s12175-l-1050": {
+   "key": "rides/nobody-face3-s12175-l-1050",
+   "watcher": "rides",
+   "title": "Everybody falls here: 7 of 7 fall (impact)",
+   "weight": 0.45,
+   "where": "view=third&start=12110&lat=118745",
+   "facts": {
+    "s": 12173,
+    "lat": 118745,
+    "what": "7 of 7 fall (impact)",
+    "why": "impact",
+    "speed": 30,
+    "passed": "4 of 8 from 40 m further up"
+   },
+   "place": "face3-km11-careful",
+   "first": 1798414543347,
+   "last": 1798414543347,
+   "build": "6694da7",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face3-km11-careful"
+   ]
+  },
+  "rides/hit-shut-face2-s3250-l-1325": {
+   "key": "rides/hit-shut-face2-s3250-l-1325",
+   "watcher": "rides",
+   "title": "A jump nobody can reach: none of 9 riders sent at it gets there",
+   "weight": 0.2,
+   "where": "view=third&start=3198&lat=78470",
+   "facts": {
+    "s": 3257,
+    "lat": 78470,
+    "what": "none of 9 riders sent at it gets there",
+    "lip": 3257,
+    "height": 3.4,
+    "speeds": [],
+    "landed": "0 of 0",
+    "ends": []
+   },
+   "place": "face2-km03-trick",
+   "first": 1798415119353,
+   "last": 1798415119353,
+   "build": "6694da7",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face2-km03-trick"
+   ]
+  },
+  "rides/lifted-out-face2-s11600-l1250": {
+   "key": "rides/lifted-out-face2-s11600-l1250",
+   "watcher": "rides",
+   "title": "The rider gets stuck until the game puts them elsewhere: cannot get going for 4 s and is put down elsewhere by the game",
+   "weight": 0.45,
+   "where": "view=third&start=11591&lat=81060",
+   "facts": {
+    "s": 11591,
+    "lat": 81060,
+    "what": "cannot get going for 4 s and is put down elsewhere by the game",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 11068.778058164753,
+      "l": 80991.3655381519,
+      "v": 11.76042126165703,
+      "yaw": -0.18926194882951677
+     },
+     "to": 12068.778058164753,
+     "seed": 347288930
+    },
+    "path": [
+     "38.10s s11591.2 l81059.6 over snow -0.68 v0.0 snow",
+     "38.15s s11591.2 l81059.6 over snow -0.68 v0.0 snow",
+     "38.20s s11591.2 l81059.6 over snow -0.68 v0.0 snow",
+     "38.25s s11591.2 l81059.6 over snow -0.68 v0.0 snow",
+     "38.30s s11591.2 l81059.6 over snow -0.68 v0.0 snow",
+     "38.35s s11591.2 l81059.6 over snow -0.68 v0.0 snow",
+     "38.40s s11591.2 l81059.6 over snow -0.68 v0.0 snow",
+     "38.45s s11591.2 l81059.6 over snow -0.68 v0.0 snow"
+    ],
+    "others": "6 of 6"
+   },
+   "place": "face2-km11-keys",
+   "first": 1798414115782,
+   "last": 1798414115782,
+   "build": "6694da7",
+   "seen": 1,
+   "missed": 6,
+   "back": 0,
+   "places": [
+    "face2-km11-keys"
+   ]
+  },
+  "rides/stuck-face2-s11700-l1450": {
+   "key": "rides/stuck-face2-s11700-l1450",
+   "watcher": "rides",
+   "title": "A hollow that holds the rider: 20 s without getting 8 m further",
+   "weight": 0.4,
+   "where": "view=third&start=11694&lat=81261",
+   "facts": {
+    "s": 11694,
+    "lat": 81261,
+    "what": "20 s without getting 8 m further",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 11068.778058164753,
+      "l": 81053.43924083372,
+      "v": 8.609027534723282,
+      "yaw": -0.05000771884806454
+     },
+     "to": 12068.778058164753,
+     "seed": 332778726
+    },
+    "path": [
+     "61.35s s11693.7 l81260.8 over snow -0.62 v0.0 snow",
+     "61.40s s11693.7 l81260.8 over snow -0.62 v0.0 snow",
+     "61.45s s11693.7 l81260.8 over snow -0.62 v0.0 snow",
+     "61.50s s11693.7 l81260.8 over snow -0.62 v0.0 snow",
+     "61.55s s11693.7 l81260.8 over snow -0.62 v0.0 snow",
+     "61.60s s11693.7 l81260.8 over snow -0.62 v0.0 snow",
+     "61.65s s11693.7 l81260.8 over snow -0.62 v0.0 snow",
+     "61.70s s11693.7 l81260.8 over snow -0.62 v0.0 snow"
+    ],
+    "others": "2 of 6",
+    "held": [
+     13
+    ]
+   },
+   "place": "face2-km11-keys",
+   "first": 1798414115782,
+   "last": 1798414115782,
+   "build": "6694da7",
+   "seen": 1,
+   "missed": 6,
+   "back": 0,
+   "places": [
+    "face2-km11-keys"
+   ]
+  },
+  "rides/lifted-out-face2-s4725-l1200": {
+   "key": "rides/lifted-out-face2-s4725-l1200",
+   "watcher": "rides",
+   "title": "The rider gets stuck until the game puts them elsewhere: cannot get going for 4 s and is put down elsewhere by the game",
+   "weight": 0.34,
+   "where": "view=third&start=4724&lat=81006",
+   "facts": {
+    "s": 4726,
+    "lat": 81005,
+    "what": "cannot get going for 4 s and is put down elsewhere by the game",
+    "replay": {
+     "who": "trick",
+     "from": {
+      "s": 4617,
+      "l": 81016,
+      "v": 15.604546878486872,
+      "yaw": 0,
+      "y": -2411.17670155003
+     },
+     "to": 4742,
+     "seconds": 40,
+     "seed": 834602751
+    },
+    "path": [
+     "14.95s s4725.3 l81005.5 over snow -0.64 v1.5 snow",
+     "15.00s s4725.4 l81005.4 over snow -0.64 v1.5 snow",
+     "15.05s s4725.4 l81005.4 over snow -0.64 v1.5 snow",
+     "15.10s s4725.5 l81005.3 over snow -0.64 v1.5 snow",
+     "15.15s s4725.6 l81005.3 over snow -0.64 v1.5 snow",
+     "15.20s s4725.7 l81005.2 over snow -0.64 v1.5 snow",
+     "15.25s s4725.7 l81005.2 over snow -0.64 v1.5 snow",
+     "15.30s s4725.8 l81005.2 over snow -0.64 v1.5 snow"
+    ],
+    "others": "4 of 6"
+   },
+   "place": "face2-km04-tunnels",
+   "first": 1798414244483,
+   "last": 1798414244483,
+   "build": "6694da7",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face2-km04-tunnels"
+   ]
+  },
+  "rides/lifted-out-face3-s8125-l0": {
+   "key": "rides/lifted-out-face3-s8125-l0",
+   "watcher": "rides",
+   "title": "The rider gets stuck until the game puts them elsewhere: cannot get going for 4 s and is put down elsewhere by the game",
+   "weight": 0.45,
+   "where": "view=third&start=8124&lat=119789",
+   "facts": {
+    "s": 8124,
+    "lat": 119788,
+    "what": "cannot get going for 4 s and is put down elsewhere by the game",
+    "replay": {
+     "who": "fast",
+     "from": {
+      "s": 7216.493251908105,
+      "l": 119708.94346133662,
+      "v": 11.257500356063247,
+      "yaw": -0.017512820195406675
+     },
+     "to": 8216.493251908105,
+     "seed": 913513326
+    },
+    "path": [
+     "47.85s s8124.0 l119788.3 over snow -0.48 v0.3 snow",
+     "47.90s s8124.0 l119788.3 over snow -0.48 v0.2 snow",
+     "47.95s s8124.0 l119788.3 over snow -0.47 v0.2 snow",
+     "48.00s s8124.0 l119788.3 over snow -0.47 v0.2 snow",
+     "48.05s s8124.0 l119788.3 over snow -0.47 v0.3 snow",
+     "48.10s s8124.0 l119788.3 over snow -0.47 v0.2 snow",
+     "48.15s s8124.0 l119788.3 over snow -0.47 v0.2 snow",
+     "48.20s s8124.0 l119788.3 over snow -0.47 v0.2 snow"
+    ],
+    "others": "6 of 6"
+   },
+   "place": "face3-km07-fast",
+   "first": 1798419540104,
+   "last": 1798419540104,
+   "build": "2759483",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face3-km07-fast"
+   ]
+  },
+  "rides/jump-face2-s8350-l225": {
+   "key": "rides/jump-face2-s8350-l225",
+   "watcher": "rides",
+   "title": "The rider jumps from one spot to another: moved 0.17 m along and 0.98 m up in one step at 20 m/s",
+   "weight": 0.35,
+   "where": "view=third&start=8352&lat=80033",
+   "facts": {
+    "s": 8355,
+    "lat": 80037,
+    "what": "moved 0.17 m along and 0.98 m up in one step at 20 m/s",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 8199.910704395734,
+      "l": 79951.1592974586,
+      "v": 8.503077476285398,
+      "yaw": 0.29168321331962943
+     },
+     "to": 9199.910704395734,
+     "seed": 22167106
+    },
+    "path": [
+     "16.45s s8357.3 l80036.2 over snow 0.85 v15.9 air",
+     "16.50s s8357.2 l80036.3 over snow 0.69 v16.9 air",
+     "16.55s s8357.2 l80036.4 over snow 0.49 v17.9 air",
+     "16.60s s8357.1 l80036.5 over snow 0.24 v18.8 air",
+     "16.65s s8357.0 l80036.6 over snow -0.01 v19.6 snow",
+     "16.70s s8356.9 l80036.6 over snow -0.04 v19.9 snow",
+     "16.75s s8356.6 l80036.7 over snow -0.07 v20.0 snow",
+     "16.80s s8355.8 l80036.9 over snow -0.08 v19.9 snow"
+    ],
+    "others": "5 of 6"
+   },
+   "place": "face2-km08-keys",
+   "first": 1798419191004,
+   "last": 1798419191004,
+   "build": "2759483",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face2-km08-keys"
+   ]
+  },
+  "rides/order-face2-s11225-l500": {
+   "key": "rides/order-face2-s11225-l500",
+   "watcher": "rides",
+   "title": "The ground depends on where one came from: apart after 2.7 s",
+   "weight": 0.6,
+   "where": "view=third&start=11236&lat=80307",
+   "facts": {
+    "s": 11236,
+    "lat": 80307,
+    "what": "apart after 2.7 s",
+    "apart": 2.7,
+    "first": "-343.2071136482432,-5992.979874840975,9510.839461659143",
+    "second": "-343.2107186809689,-5992.979399760778,9510.842914850453",
+    "rider": "keys"
+   },
+   "place": "face2-km11-keys",
+   "first": 1798428999527,
+   "last": 1798428999527,
+   "build": "84a813d",
+   "seen": 1,
+   "missed": 4,
+   "back": 0,
+   "places": [
+    "face2-km11-keys"
+   ]
+  },
+  "rides/stuck-face1-s1375-l225": {
+   "key": "rides/stuck-face1-s1375-l225",
+   "watcher": "rides",
+   "title": "A hollow that holds the rider: 15 s without getting 8 m further",
+   "weight": 0.49,
+   "where": "view=third&start=1367&lat=40027",
+   "facts": {
+    "s": 1367,
+    "lat": 40027,
+    "what": "15 s without getting 8 m further",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 1115.9515652689151,
+      "l": 40163.130609826745,
+      "v": 8.010954402387142,
+      "yaw": 0.293906159279868
+     },
+     "to": 2115.951565268915,
+     "seed": 833000001
+    },
+    "path": [
+     "85.60s s1367.3 l40027.3 over snow -0.64 v0.0 snow",
+     "85.65s s1367.3 l40027.3 over snow -0.64 v0.0 snow",
+     "85.70s s1367.3 l40027.3 over snow -0.64 v0.0 snow",
+     "85.75s s1367.3 l40027.3 over snow -0.64 v0.0 snow",
+     "85.80s s1367.3 l40027.3 over snow -0.64 v0.0 snow",
+     "85.85s s1367.3 l40027.3 over snow -0.64 v0.0 snow",
+     "85.90s s1367.3 l40027.3 over snow -0.64 v0.0 snow",
+     "85.95s s1367.3 l40027.3 over snow -0.64 v0.0 snow"
+    ],
+    "others": "3 of 6"
+   },
+   "place": "face1-km01-keys",
+   "first": 1798429647147,
+   "last": 1798429647147,
+   "build": "84a813d",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face1-km01-keys"
+   ]
+  },
+  "rides/stuck-face1-s1125-l350": {
+   "key": "rides/stuck-face1-s1125-l350",
+   "watcher": "rides",
+   "title": "A hollow that holds the rider: 21 s without getting 8 m further",
+   "weight": 0.4,
+   "where": "view=third&start=1121&lat=40158",
+   "facts": {
+    "s": 1118,
+    "lat": 40155,
+    "what": "21 s without getting 8 m further",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 1115.9515652689151,
+      "l": 40241.610672339426,
+      "v": 10.227924544829875,
+      "yaw": -0.24976707659661768
+     },
+     "to": 2115.951565268915,
+     "seed": 717153930
+    },
+    "path": [
+     "76.30s s1119.1 l40155.8 over snow -0.51 v3.6 snow",
+     "76.35s s1119.0 l40155.6 over snow -0.51 v3.6 snow",
+     "76.40s s1118.9 l40155.5 over snow -0.50 v3.7 snow",
+     "76.45s s1118.8 l40155.3 over snow -0.50 v3.7 snow",
+     "76.50s s1118.7 l40155.2 over snow -0.50 v3.7 snow",
+     "76.55s s1118.6 l40155.0 over snow -0.49 v3.7 snow",
+     "76.60s s1118.5 l40154.9 over snow -0.49 v3.7 snow",
+     "76.65s s1118.4 l40154.7 over snow -0.49 v3.7 snow"
+    ],
+    "others": "2 of 6"
+   },
+   "place": "face1-km01-keys",
+   "first": 1798429647147,
+   "last": 1798429647147,
+   "build": "84a813d",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face1-km01-keys"
+   ]
+  },
+  "rides/stop-face1-s475-l75": {
+   "key": "rides/stop-face1-s475-l75",
+   "watcher": "rides",
+   "title": "A dead stop out of nothing: 15 to 7 m/s in 0.1 s",
+   "weight": 0.45,
+   "where": "view=third&start=441&lat=39869",
+   "facts": {
+    "s": 465,
+    "lat": 39865,
+    "what": "15 to 7 m/s in 0.1 s",
+    "replay": {
+     "who": "straight",
+     "from": {
+      "s": 212,
+      "l": 79751.48996419089,
+      "v": 7.425167670473456,
+      "yaw": 0.16637487178668378
+     },
+     "to": 1212,
+     "seed": 466186873
+    },
+    "path": [
+     "21.30s s458.1 l39865.8 over snow -0.20 v14.4 snow",
+     "21.35s s459.1 l39865.7 over snow -0.20 v14.5 snow",
+     "21.40s s460.0 l39865.6 over snow -0.20 v14.6 snow",
+     "21.45s s461.0 l39865.4 over snow -0.20 v14.7 snow",
+     "21.50s s462.1 l39865.3 over snow -0.20 v14.7 snow",
+     "21.55s s463.1 l39865.2 over snow -0.20 v14.7 snow",
+     "21.60s s464.2 l39865.1 over snow -0.20 v14.7 snow",
+     "21.65s s464.8 l39865.1 over snow 0.03 v8.0 air"
+    ],
+    "others": "3 of 6"
+   },
+   "place": "face2-km00-straight",
+   "first": 1798429689763,
+   "last": 1798429689763,
+   "build": "84a813d",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face2-km00-straight"
+   ]
+  },
+  "rides/order-face2-s9100-l-1200": {
+   "key": "rides/order-face2-s9100-l-1200",
+   "watcher": "rides",
+   "title": "The ground depends on where one came from: apart after 8.1 s",
+   "weight": 0.6,
+   "where": "view=third&start=9110&lat=78604",
+   "facts": {
+    "s": 9110,
+    "lat": 78604,
+    "what": "apart after 8.1 s",
+    "apart": 8.1,
+    "first": "1383.1543546896944,-4974.933270398536,7780.352240635802",
+    "second": "1383.492644975657,-4974.790125374334,7780.08109321671",
+    "rider": "straight"
+   },
+   "place": "face2-km09-straight",
+   "first": 1798429833528,
+   "last": 1798429833528,
+   "build": "84a813d",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face2-km09-straight"
+   ]
+  },
+  "rides/stuck-face2-s11925-l975": {
+   "key": "rides/stuck-face2-s11925-l975",
+   "watcher": "rides",
+   "title": "A hollow that holds the rider: 12 s without getting 8 m further",
+   "weight": 0.75,
+   "where": "view=third&start=11920&lat=80783",
+   "facts": {
+    "s": 11920,
+    "lat": 80783,
+    "what": "12 s without getting 8 m further",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 11024.442560854368,
+      "l": 80696.67241345746,
+      "v": 8.270975613500923,
+      "yaw": -0.19656215663999319
+     },
+     "to": 12024.442560854368,
+     "seed": 189230130
+    },
+    "path": [
+     "89.45s s11919.7 l80782.9 over snow -0.94 v0.0 snow",
+     "89.50s s11919.7 l80782.9 over snow -0.94 v0.0 snow",
+     "89.55s s11919.7 l80782.9 over snow -0.94 v0.0 snow",
+     "89.60s s11919.7 l80782.9 over snow -0.94 v0.0 snow",
+     "89.65s s11919.7 l80782.9 over snow -0.94 v0.0 snow",
+     "89.70s s11919.7 l80782.9 over snow -0.94 v0.0 snow",
+     "89.75s s11919.7 l80782.9 over snow -0.94 v0.0 snow",
+     "89.80s s11919.7 l80782.9 over snow -0.94 v0.0 snow"
+    ],
+    "others": "6 of 6"
+   },
+   "place": "face2-km11-keys",
+   "first": 1798440871889,
+   "last": 1798440871889,
+   "build": "2dbf794",
+   "seen": 1,
+   "missed": 3,
+   "back": 0,
+   "places": [
+    "face2-km11-keys"
+   ]
+  },
+  "rides/order-face1-s11150-l-125": {
+   "key": "rides/order-face1-s11150-l-125",
+   "watcher": "rides",
+   "title": "The ground depends on where one came from: apart after 2.2 s",
+   "weight": 0.6,
+   "where": "view=third&start=11154&lat=39675",
+   "facts": {
+    "s": 11154,
+    "lat": 39675,
+    "what": "apart after 2.2 s",
+    "apart": 2.2,
+    "first": "9167.948575033379,-5997.548548486659,1142.615581300995",
+    "second": "9167.951594995877,-5997.55456984518,1142.6149688098221",
+    "rider": "clumsy"
+   },
+   "place": "face1-km11-clumsy",
+   "first": 1798441336010,
+   "last": 1798441336010,
+   "build": "2dbf794",
+   "seen": 1,
+   "missed": 3,
+   "back": 0,
+   "places": [
+    "face1-km11-clumsy"
+   ]
+  },
+  "rides/lifted-out-face3-s5300-l-1300": {
+   "key": "rides/lifted-out-face3-s5300-l-1300",
+   "watcher": "rides",
+   "title": "The rider gets stuck until the game puts them elsewhere: cannot get going for 4 s and is put down elsewhere by the game",
+   "weight": 0.45,
+   "where": "view=third&start=5292&lat=118491",
+   "facts": {
+    "s": 5292,
+    "lat": 118490,
+    "what": "cannot get going for 4 s and is put down elsewhere by the game",
+    "replay": {
+     "who": "careful",
+     "from": {
+      "s": 5138.60514969565,
+      "l": 118510.8504990694,
+      "v": 9.002943277359009,
+      "yaw": -0.1791320313233882
+     },
+     "to": 6138.60514969565,
+     "seed": 101815246
+    },
+    "path": [
+     "17.40s s5292.4 l118489.9 over snow -0.59 v0.1 snow",
+     "17.45s s5292.4 l118489.9 over snow -0.58 v0.1 snow",
+     "17.50s s5292.4 l118489.9 over snow -0.57 v0.1 snow",
+     "17.55s s5292.4 l118489.9 over snow -0.57 v0.1 snow",
+     "17.60s s5292.4 l118489.9 over snow -0.56 v0.1 snow",
+     "17.65s s5292.4 l118489.9 over snow -0.56 v0.0 snow",
+     "17.70s s5292.4 l118489.9 over snow -0.56 v0.0 snow",
+     "17.75s s5292.4 l118489.9 over snow -0.58 v0.0 snow"
+    ],
+    "others": "6 of 6"
+   },
+   "place": "face3-km05-careful",
+   "first": 1798441287407,
+   "last": 1798441287407,
+   "build": "2dbf794",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face3-km05-careful"
+   ]
+  },
+  "rides/stuck-face1-s10250-l1075": {
+   "key": "rides/stuck-face1-s10250-l1075",
+   "watcher": "rides",
+   "title": "A hollow that holds the rider: 20 s without getting 8 m further",
+   "weight": 0.4,
+   "where": "view=third&start=10253&lat=40879",
+   "facts": {
+    "s": 10253,
+    "lat": 40879,
+    "what": "20 s without getting 8 m further",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 10015.479532070458,
+      "l": 40860.44367664661,
+      "v": 9.471212244126946,
+      "yaw": 0.15801809867843986
+     },
+     "to": 11015.479532070458,
+     "seed": 440258182
+    },
+    "path": [
+     "66.65s s10253.4 l40879.0 over snow -0.52 v0.0 snow",
+     "66.70s s10253.4 l40879.0 over snow -0.52 v0.0 snow",
+     "66.75s s10253.4 l40879.0 over snow -0.52 v0.0 snow",
+     "66.80s s10253.4 l40879.0 over snow -0.52 v0.0 snow",
+     "66.85s s10253.4 l40879.0 over snow -0.52 v0.0 snow",
+     "66.90s s10253.4 l40879.0 over snow -0.52 v0.0 snow",
+     "66.95s s10253.4 l40879.0 over snow -0.52 v0.0 snow",
+     "67.00s s10253.4 l40879.0 over snow -0.52 v0.0 snow"
+    ],
+    "others": "2 of 6",
+    "held": [
+     15,
+     16
+    ]
+   },
+   "place": "face1-km10-keys",
+   "first": 1798450823977,
+   "last": 1798450823977,
+   "build": "2dbf794",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face1-km10-keys"
+   ]
+  },
+  "rides/order-face1-s11000-l-100": {
+   "key": "rides/order-face1-s11000-l-100",
+   "watcher": "rides",
+   "title": "The ground depends on where one came from: apart after 0.0 s",
+   "weight": 0.6,
+   "where": "view=third&start=11002&lat=39706",
+   "facts": {
+    "s": 11002,
+    "lat": 39706,
+    "what": "apart after 0.0 s",
+    "apart": 0,
+    "first": "9015.385535215566,-5872.654482699769,1144.1798790556752",
+    "second": "9014.854062747489,-5873.4071571534505,1148.1480350058014",
+    "rider": "careful"
+   },
+   "place": "face1-km11-careful",
+   "first": 1798450948311,
+   "last": 1798450948311,
+   "build": "2dbf794",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face1-km11-careful"
+   ]
+  },
+  "rides/order-face1-s11225-l325": {
+   "key": "rides/order-face1-s11225-l325",
+   "watcher": "rides",
+   "title": "The ground depends on where one came from: apart after 9.6 s",
+   "weight": 0.6,
+   "where": "view=third&start=11213&lat=40116",
+   "facts": {
+    "s": 11213,
+    "lat": 40116,
+    "what": "apart after 9.6 s",
+    "apart": 9.600000000000001,
+    "first": "9257.752924235267,-6058.512237349695,1620.420566791885",
+    "second": "9257.753153450025,-6058.512183622766,1620.4203913949818",
+    "rider": "trick"
+   },
+   "place": "face1-km11-trick",
+   "first": 1798451141227,
+   "last": 1798451141227,
+   "build": "2dbf794",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face1-km11-trick"
+   ]
+  },
+  "rides/lifted-out-face2-s275-l25": {
+   "key": "rides/lifted-out-face2-s275-l25",
+   "watcher": "rides",
+   "title": "The rider gets stuck until the game puts them elsewhere: cannot get going for 4 s and is put down elsewhere by the game",
+   "weight": 0.34,
+   "where": "view=third&start=269&lat=79837",
+   "facts": {
+    "s": 268,
+    "lat": 79836,
+    "what": "cannot get going for 4 s and is put down elsewhere by the game",
+    "replay": {
+     "who": "careful",
+     "from": {
+      "s": 212,
+      "l": 79829.08997818665,
+      "v": 10.703913959674537,
+      "yaw": 0.12461703750304877
+     },
+     "to": 1212,
+     "seed": 687016935
+    },
+    "path": [
+     "8.55s s268.5 l79836.5 over snow -0.52 v0.7 snow",
+     "8.60s s268.4 l79836.4 over snow -0.52 v0.8 snow",
+     "8.65s s268.4 l79836.4 over snow -0.52 v0.8 snow",
+     "8.70s s268.4 l79836.4 over snow -0.52 v0.8 snow",
+     "8.75s s268.4 l79836.3 over snow -0.52 v0.8 snow",
+     "8.80s s268.4 l79836.3 over snow -0.52 v0.9 snow",
+     "8.85s s268.3 l79836.3 over snow -0.52 v0.9 snow",
+     "8.90s s268.3 l79836.2 over snow -0.52 v0.9 snow"
+    ],
+    "others": "4 of 6"
+   },
+   "place": "face2-km00-careful",
+   "first": 1798451356736,
+   "last": 1798451356736,
+   "build": "2dbf794",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face2-km00-careful"
+   ]
+  },
+  "flicker/sky-light": {
+   "key": "flicker/sky-light",
+   "watcher": "flicker",
+   "title": "The sky flickers while riding (new-9c, looking to the left)",
+   "weight": 0.4853603349050257,
+   "where": "view=third&start=6967&lat=79918&autopilot=1&storm=0.3",
+   "facts": {
+    "look": "90 degrees to the left of the game's camera",
+    "kind": "riding",
+    "share": 0.107,
+    "worstSpot": 0.63,
+    "jump": 10,
+    "thing": "air",
+    "at": [
+     32,
+     40
+    ]
+   },
+   "picture": "flicker-new-9c-riding.jpg",
+   "place": "new-9c",
+   "first": 1798450728563,
+   "last": 1798472238204,
+   "build": "50bccc4",
+   "seen": 2,
+   "missed": 0,
+   "back": 0,
+   "places": [
+    "new-9c",
+    "new-11c"
+   ]
+  },
+  "rides/stuck-face2-s11250-l-975": {
+   "key": "rides/stuck-face2-s11250-l-975",
+   "watcher": "rides",
+   "title": "A hollow that holds the rider: 20 s without getting 8 m further",
+   "weight": 0.75,
+   "where": "view=third&start=11245&lat=78831",
+   "facts": {
+    "s": 11245,
+    "lat": 78831,
+    "what": "20 s without getting 8 m further",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 11035.695913189556,
+      "l": 79055.90864193423,
+      "v": 8.74865690851584,
+      "yaw": 0.018044475372880696
+     },
+     "to": 12035.695913189556,
+     "seed": 68699625
+    },
+    "path": [
+     "81.85s s11245.0 l78831.3 over snow -0.64 v0.0 snow",
+     "81.90s s11245.0 l78831.3 over snow -0.63 v0.0 snow",
+     "81.95s s11245.0 l78831.3 over snow -0.62 v0.0 snow",
+     "82.00s s11245.0 l78831.3 over snow -0.61 v0.0 snow",
+     "82.05s s11245.0 l78831.3 over snow -0.61 v0.0 snow",
+     "82.10s s11245.0 l78831.3 over snow -0.60 v0.0 snow",
+     "82.15s s11245.0 l78831.3 over snow -0.59 v0.0 snow",
+     "82.20s s11245.0 l78831.3 over snow -0.59 v0.0 snow"
+    ],
+    "others": "6 of 6"
+   },
+   "place": "face2-km11-keys",
+   "first": 1798450482809,
+   "last": 1798450482809,
+   "build": "2dbf794",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face2-km11-keys"
+   ]
+  },
+  "rides/order-face1-s11025-l500": {
+   "key": "rides/order-face1-s11025-l500",
+   "watcher": "rides",
+   "title": "The ground depends on where one came from: apart after 0.0 s",
+   "weight": 0.6,
+   "where": "view=third&start=11021&lat=40294",
+   "facts": {
+    "s": 11021,
+    "lat": 40294,
+    "what": "apart after 0.0 s",
+    "apart": 0,
+    "first": "8952.383340883649,-5861.16604495082,1729.59656424882",
+    "second": "8952.652760671648,-5861.987335579766,1727.6122376215071",
+    "rider": "clumsy"
+   },
+   "place": "face1-km11-clumsy",
+   "first": 1798450644016,
+   "last": 1798450644016,
+   "build": "2dbf794",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face1-km11-clumsy"
+   ]
+  },
+  "rides/order-face1-s7000-l-950": {
+   "key": "rides/order-face1-s7000-l-950",
+   "watcher": "rides",
+   "title": "The ground depends on where one came from: apart after 3.3 s",
+   "weight": 0.6,
+   "where": "view=third&start=7006&lat=38852",
+   "facts": {
+    "s": 7006,
+    "lat": 38852,
+    "what": "apart after 3.3 s",
+    "apart": 3.3000000000000003,
+    "first": "5888.426347675517,-3738.397010886508,-132.98177933754707",
+    "second": "5888.418001646441,-3738.472245991556,-133.18539395300314",
+    "rider": "careful"
+   },
+   "place": "face1-km07-careful",
+   "first": 1798450980459,
+   "last": 1798450980459,
+   "build": "2dbf794",
+   "seen": 1,
+   "missed": 2,
+   "back": 0,
+   "places": [
+    "face1-km07-careful"
+   ]
+  },
+  "rides/stuck-face2-s2375-l800": {
+   "key": "rides/stuck-face2-s2375-l800",
+   "watcher": "rides",
+   "title": "A hollow that holds the rider: 16 s without getting 8 m further",
+   "weight": 0.75,
+   "where": "view=third&start=2367&lat=80592",
+   "facts": {
+    "s": 2369,
+    "lat": 80593,
+    "what": "16 s without getting 8 m further",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 2114.7987981676124,
+      "l": 80693.67403731035,
+      "v": 6.231810092926025,
+      "yaw": -0.09029141650535166
+     },
+     "to": 3114.7987981676124,
+     "seed": 731470454
+    },
+    "path": [
+     "44.80s s2368.7 l80592.8 over snow -0.46 v1.5 snow",
+     "44.85s s2368.7 l80592.9 over snow -0.46 v1.5 snow",
+     "44.90s s2368.8 l80592.9 over snow -0.46 v1.5 snow",
+     "44.95s s2368.9 l80592.9 over snow -0.46 v1.5 snow",
+     "45.00s s2369.0 l80592.9 over snow -0.46 v1.5 snow",
+     "45.05s s2369.1 l80593.0 over snow -0.46 v1.5 snow",
+     "45.10s s2369.1 l80593.0 over snow -0.46 v1.5 snow",
+     "45.15s s2369.2 l80593.0 over snow -0.46 v1.5 snow"
+    ],
+    "others": "6 of 6"
+   },
+   "place": "face2-km02-keys",
+   "first": 1798461860905,
+   "last": 1798472575713,
+   "build": "50bccc4",
+   "seen": 2,
+   "missed": 0,
+   "back": 0,
+   "places": [
+    "face2-km02-keys"
+   ]
+  },
+  "rides/stop-face3-s6225-l525": {
+   "key": "rides/stop-face3-s6225-l525",
+   "watcher": "rides",
+   "title": "A dead stop out of nothing: 18 to 5 m/s in 0.1 s",
+   "weight": 0.37,
+   "where": "view=third&start=6184&lat=120332",
+   "facts": {
+    "s": 6226,
+    "lat": 120334,
+    "what": "18 to 5 m/s in 0.1 s",
+    "replay": {
+     "who": "careful",
+     "from": {
+      "s": 6021.576614875812,
+      "l": 120316.0592669431,
+      "v": 11.757664664648473,
+      "yaw": 0.25317385825328526
+     },
+     "to": 7021.576614875812,
+     "seed": 793206624
+    },
+    "path": [
+     "10.65s s6215.0 l120333.9 over snow -0.13 v18.5 snow",
+     "10.70s s6216.4 l120334.0 over snow -0.12 v18.5 snow",
+     "10.75s s6217.9 l120334.2 over snow -0.12 v18.5 snow",
+     "10.80s s6219.4 l120334.2 over snow -0.12 v18.4 snow",
+     "10.85s s6220.9 l120334.3 over snow -0.12 v18.3 snow",
+     "10.90s s6222.3 l120334.3 over snow -0.12 v18.1 snow",
+     "10.95s s6223.8 l120334.3 over snow -0.12 v17.9 snow",
+     "11.00s s6225.3 l120334.2 over snow -0.12 v17.7 snow"
+    ],
+    "others": "2 of 6"
+   },
+   "place": "face3-km06-careful",
+   "first": 1798462159296,
+   "last": 1798462159296,
+   "build": "2dbf794",
+   "seen": 1,
+   "missed": 1,
+   "back": 0,
+   "places": [
+    "face3-km06-careful"
+   ]
+  },
+  "rides/order-face1-s11100-l-125": {
+   "key": "rides/order-face1-s11100-l-125",
+   "watcher": "rides",
+   "title": "The ground depends on where one came from: apart after 9.0 s",
+   "weight": 0.6,
+   "where": "view=third&start=11094&lat=39685",
+   "facts": {
+    "s": 11094,
+    "lat": 39685,
+    "what": "apart after 9.0 s",
+    "apart": 9,
+    "first": "9219.612329260393,-6040.374475591529,1178.1890484890368",
+    "second": "9219.612328998197,-6040.374475629664,1178.1890488505896",
+    "rider": "clumsy"
+   },
+   "place": "face1-km11-clumsy",
+   "first": 1798461445466,
+   "last": 1798461445466,
+   "build": "2dbf794",
+   "seen": 1,
+   "missed": 1,
+   "back": 0,
+   "places": [
+    "face1-km11-clumsy"
+   ]
+  },
+  "rides/stuck-face2-s5275-l1400": {
+   "key": "rides/stuck-face2-s5275-l1400",
+   "watcher": "rides",
+   "title": "A hollow that holds the rider: 40 s without getting 8 m further",
+   "weight": 0.66,
+   "where": "view=third&start=5279&lat=81210",
+   "facts": {
+    "s": 5279,
+    "lat": 81210,
+    "what": "40 s without getting 8 m further",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 5159.507572476286,
+      "l": 81231.67972287617,
+      "v": 10.434443132020533,
+      "yaw": 0.1077275590505451
+     },
+     "to": 6159.507572476286,
+     "seed": 314596078
+    },
+    "path": [
+     "23.15s s5279.5 l81210.0 over snow -0.54 v0.0 snow",
+     "23.20s s5279.5 l81210.0 over snow -0.54 v0.0 snow",
+     "23.25s s5279.5 l81210.0 over snow -0.54 v0.0 snow",
+     "23.30s s5279.5 l81210.0 over snow -0.54 v0.0 snow",
+     "23.35s s5279.5 l81210.0 over snow -0.54 v0.0 snow",
+     "23.40s s5279.5 l81210.0 over snow -0.54 v0.0 snow",
+     "23.45s s5279.5 l81210.0 over snow -0.54 v0.0 snow",
+     "23.50s s5279.5 l81210.0 over snow -0.54 v0.0 snow"
+    ],
+    "others": "5 of 6"
+   },
+   "place": "face2-km05-keys",
+   "first": 1798462270799,
+   "last": 1798462270799,
+   "build": "2dbf794",
+   "seen": 1,
+   "missed": 1,
+   "back": 0,
+   "places": [
+    "face2-km05-keys"
+   ]
+  },
+  "rides/nobody-face2-s5275-l1250": {
+   "key": "rides/nobody-face2-s5275-l1250",
+   "watcher": "rides",
+   "title": "Everybody falls here: 6 of 7 fall (impact)",
+   "weight": 0.4,
+   "where": "view=third&start=5295&lat=81081",
+   "facts": {
+    "s": 5275,
+    "lat": 81060,
+    "what": "6 of 7 fall (impact)",
+    "why": "impact",
+    "speed": 21,
+    "passed": "2 of 8 from 40 m further up"
+   },
+   "place": "face2-km05-keys",
+   "first": 1798462270799,
+   "last": 1798462270799,
+   "build": "2dbf794",
+   "seen": 1,
+   "missed": 1,
+   "back": 0,
+   "places": [
+    "face2-km05-keys"
+   ]
+  },
+  "flicker/clouds-light": {
+   "key": "flicker/clouds-light",
+   "watcher": "flicker",
+   "title": "The sea of clouds flickers while riding (new-11c, looking to the right)",
+   "weight": 0.6888633366321537,
+   "where": "view=first&start=8580&lat=39822&autopilot=1&storm=0.8",
+   "facts": {
+    "look": "-90 degrees to the left of the game's camera",
+    "kind": "riding",
+    "share": 0.594,
+    "worstSpot": 0.88,
+    "jump": 55,
+    "thing": "clouds",
+    "at": [
+     128,
+     296
+    ]
+   },
+   "picture": "flicker-new-11c-riding.jpg",
+   "place": "new-11c",
+   "first": 1798472238204,
+   "last": 1798472238204,
+   "build": "50bccc4",
+   "seen": 1,
+   "missed": 0,
+   "back": 0,
+   "places": [
+    "new-11c"
+   ]
+  },
+  "flicker/far-light": {
+   "key": "flicker/far-light",
+   "watcher": "flicker",
+   "title": "The mountain far off flickers while riding (new-11c, looking to the right)",
+   "weight": 0.34535172285192284,
+   "where": "view=first&start=8580&lat=39822&autopilot=1&storm=0.8",
+   "facts": {
+    "look": "-90 degrees to the left of the game's camera",
+    "kind": "riding",
+    "share": 0.3125,
+    "worstSpot": 0.19,
+    "jump": 8,
+    "thing": "wholeView",
+    "at": [
+     544,
+     40
+    ]
+   },
+   "picture": "flicker-new-11c-riding.jpg",
+   "place": "new-11c",
+   "first": 1798472238204,
+   "last": 1798472238204,
+   "build": "50bccc4",
+   "seen": 1,
+   "missed": 0,
+   "back": 0,
+   "places": [
+    "new-11c"
+   ]
+  },
+  "rides/stuck-face2-s5900-l-1425": {
+   "key": "rides/stuck-face2-s5900-l-1425",
+   "watcher": "rides",
+   "title": "A hollow that holds the rider: 19 s without getting 8 m further",
+   "weight": 0.57,
+   "where": "view=third&start=5904&lat=78364",
+   "facts": {
+    "s": 5904,
+    "lat": 78364,
+    "what": "19 s without getting 8 m further",
+    "replay": {
+     "who": "keys",
+     "from": {
+      "s": 5193.831957061775,
+      "l": 78530.61343421928,
+      "v": 9.281530577223748,
+      "yaw": -0.20677711693570017
+     },
+     "to": 6193.831957061775,
+     "seed": 754833979
+    },
+    "path": [
+     "77.20s s5904.3 l78363.5 over snow -0.58 v0.0 snow",
+     "77.25s s5904.3 l78363.5 over snow -0.58 v0.0 snow",
+     "77.30s s5904.3 l78363.5 over snow -0.58 v0.0 snow",
+     "77.35s s5904.3 l78363.5 over snow -0.58 v0.0 snow",
+     "77.40s s5904.3 l78363.5 over snow -0.58 v0.0 snow",
+     "77.45s s5904.3 l78363.5 over snow -0.58 v0.0 snow",
+     "77.50s s5904.3 l78363.5 over snow -0.58 v0.0 snow",
+     "77.55s s5904.3 l78363.5 over snow -0.58 v0.0 snow"
+    ],
+    "others": "4 of 6"
+   },
+   "place": "face2-km05-keys",
+   "first": 1798472462636,
+   "last": 1798472462636,
+   "build": "50bccc4",
+   "seen": 1,
+   "missed": 0,
+   "back": 0,
+   "places": [
+    "face2-km05-keys"
+   ]
+  }
+ },
+ "blind": []
+}
