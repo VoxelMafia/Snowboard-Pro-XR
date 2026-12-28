@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import { loadingFiles } from './tools/loading/files';
 import { startSections } from './tools/loading/start';
+import { discord } from './tools/discord/plugin.mjs';
 import { offline } from './tools/offline/plugin.mjs';
 
 /**
@@ -18,7 +19,7 @@ export default defineConfig(({ command }) => ({
   // GitHub Pages serves the build from /Snowboard-Pro-XR/; dev stays at /.
   base: command === 'build' ? '/Snowboard-Pro-XR/' : '/',
   // (offline({ keep: false }) is the way out: the same game, and installed ones let go of what they kept. WORKFLOW.md, "Releases")
-  plugins: [startSections(), loadingFiles(), offline()],
+  plugins: [startSections(), loadingFiles(), discord(), offline()],
   server: { watch: { ignored: [aside] } },
   build: {
     // Publish the main ride and both standalone showcase pages.
