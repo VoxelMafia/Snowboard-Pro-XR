@@ -107,6 +107,8 @@ const jobs = {
   async vr() {
     const p = await open('vr', `?dream=0&screensaver=0&quality=quest&emulate=1&seated=1&vrride=full${hash}`, 'Bo');
     await intoVr(p);
+    // (ghosts out of the picture are not drawn: the best it was seen, and a picture from then)
+    await p.waitForFunction(() => window.__game.ghosts.shown(0) > 0.8, null, { timeout: 30000, polling: 50 }).then(() => shot(p, 'vr-ghost')).catch(() => console.log('vr: the ghost was never seen'));
     await down(p, 60); await shot(p, 'vr'); console.log('vr', JSON.stringify(await now(p)));
     await p.context().close();
   },
