@@ -6,11 +6,11 @@ type Head = { x: number; y: number; z: number; fx: number; fz: number; fy?: numb
 /** Seconds of looking at a line that choose it (for a player with no hands or controllers in sight), and the wait before that starts. */
 const DWELL = 2.5, SETTLE = 1;
 const W = 1.3, H = 0.95;
-/** Top of the first line and height of each, as shares of the card's height. */
-const TOP = 0.46, LINE = 0.17;
+/** Top of the first line and height of each, as shares of the card's height: for up to three answers, and for four. */
+const THREE_OR_LESS = { top: 0.46, line: 0.17 }, FOUR = { top: 0.36, line: 0.15 };
 
 /**
- * A question in the headset: a title, a few words and up to three big answers. Look at an answer and
+ * A question in the headset: a title, a few words and up to four big answers. Look at an answer and
  * pinch, pull a trigger or press A; or simply keep looking at it. The card hangs still in the room.
  */
 export class ChoiceCard<K extends string> {
@@ -26,6 +26,7 @@ export class ChoiceCard<K extends string> {
   private asked = false;
 
   get open(): boolean { return this.choices.length > 0; }
+  private get rows(): { readonly top: number; readonly line: number } { return this.choices.length > 3 ? FOUR : THREE_OR_LESS; }
 
   show(title: string, body: string, choices: readonly Choice<K>[]): void {
     this.title = title; this.body = body; this.choices = choices;
@@ -70,21 +71,21 @@ export class ChoiceCard<K extends string> {
     const t = ((m.x - h.x) * nx + (m.z - h.z) * nz) / along;
     const side = (h.x + h.fx * c * t - m.x) * nz - (h.z + h.fz * c * t - m.z) * nx;
     const down = 0.5 - (h.y + fy * t - m.y) / H;
-    const i = Math.floor((down - TOP) / LINE);
-    return Math.abs(side) < W / 2 && down >= TOP && i < this.choices.length ? i : -1;
+    const { top, line } = this.rows, i = Math.floor((down - top) / line);
+    return Math.abs(side) < W / 2 && down >= top && i < this.choices.length ? i : -1;
   }
 
   private draw(): void {
-    const fill = Math.round((this.looked / DWELL) * 25) / 25;
+    const { top, line } = this.rows, fill = Math.round((this.looked / DWELL) * 25) / 25;
     this.panel.paint(`${this.title}|${this.body}|${this.at}|${fill}|${this.choices.map((c) => c.text).join('|')}`, (g, w, h) => {
       g.fillStyle = '#e8fbff';
       g.font = '700 60px system-ui, sans-serif';
       g.fillText(this.title, 48, 96);
       g.fillStyle = '#b9d3dd';
       g.font = '500 36px system-ui, sans-serif';
-      this.body.split('\n').forEach((line, i) => g.fillText(line, 48, 158 + i * 48));
+      this.body.split('\n').forEach((text, i) => g.fillText(text, 48, 158 + i * 48, w - 96));
       this.choices.forEach((c, i) => {
-        const y = h * (TOP + LINE * i) + 6, lh = h * LINE - 14, on = i === this.at;
+        const y = h * (top + line * i) + 6, lh = h * line - 14, on = i === this.at;
         g.fillStyle = on ? 'rgba(63,244,255,0.22)' : 'rgba(255,255,255,0.08)';
         g.fillRect(40, y, w - 80, lh);
         if (on) {

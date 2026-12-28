@@ -18,7 +18,7 @@ import { WhereTo, type WhereSource } from './WhereTo';
 import { Choice, el, nudge } from './controls';
 import { keysPicture } from './KeysPicture';
 import { gameAddress, passOn } from '../app/PassOn';
-import { DARE, type DareSource } from '../app/Dares';
+import { DARE, type DareLink, type DareSource } from '../app/Dares';
 
 const NAME = 'sbx.name';
 /** Standing invite to the game's Discord server. */
@@ -131,8 +131,9 @@ export class GameMenu {
   private readonly note = el('p', { className: 'note' });
   /** The player's level and points over all visits. */
   private readonly rank = el('button', { type: 'button', className: 'rank', onclick: () => this.dress() });
-  /** A friend's dare that opened this page, or what is wrong with the link; and the buttons that send one's own. */
-  private readonly notice = el('div', { className: 'notice', hidden: true }, el('h2'), el('p'));
+  /** The ride just stopped, with a button to send it to a friend; else a friend's dare that opened this page, or what is wrong with the link. */
+  private readonly sendLast = this.sender(() => this.dares?.last() ?? null, 'main');
+  private readonly notice = el('div', { className: 'notice', hidden: true }, el('div', {}, el('h2'), el('p')), this.sendLast);
   private readonly dareHere = this.dareButton(() => this.tracks?.current ?? null);
   private readonly dareListed = this.dareButton(() => this.listed);
   private readonly scoreNote = el('p');
@@ -295,9 +296,12 @@ export class GameMenu {
   }
 
   private dareButton(track: () => string | null): HTMLButtonElement {
-    const b = el('button', { type: 'button', textContent: DARE, hidden: true });
+    return this.sender(() => { const id = track(); return id === null ? null : this.dares?.link(id) ?? null; });
+  }
+  private sender(of: () => DareLink | null, className = ''): HTMLButtonElement {
+    const b = el('button', { type: 'button', className, textContent: DARE, hidden: true });
     b.onclick = async () => {
-      const id = track(), link = id === null ? null : this.dares?.link(id);
+      const link = of();
       if (!link) return;
       const said = await passOn(link.url, link.text);
       if (!said) return;
@@ -577,8 +581,9 @@ export class GameMenu {
     this.rank.classList.toggle('new', fresh > 0);
 
     const told = this.dares?.notice ?? null;
-    this.notice.hidden = !told || this.inside || this.page !== 'ride' || room.state === 'in';
-    if (told) { this.notice.firstElementChild!.textContent = told.title; this.notice.lastElementChild!.textContent = told.text; }
+    this.notice.hidden = !told || this.inside || this.page !== 'ride' || (room.state === 'in' && !told.send);
+    this.sendLast.hidden = !told?.send;
+    if (told) { const [title, text] = this.notice.firstElementChild!.children; title!.textContent = told.title; text!.textContent = told.text; }
     if (this.page === 'tracks') this.dareHere.hidden = !this.dares?.has(this.tracks?.current ?? null);
     if (this.page === 'scores') this.dareListed.hidden = !this.dares?.has(this.listed);
 

@@ -119,7 +119,10 @@ import { watchRide } from './app/Watches';
 import { Ride } from './app/Ride';
 import { startGame } from './app/Start';
 import { makeCampaignRide } from './app/CampaignRide';
-import { builtAt, Dares } from './app/Dares';
+import { builtAt, DARE, Dares } from './app/Dares';
+import { copyQuietly } from './app/PassOn';
+import { Rivalry } from './app/Rivalry';
+import { StopLine } from './app/StopLine';
 import { makeResults } from './app/Results';
 import { makeRunsKept } from './app/RunsKept';
 import { extraFiles, Extras } from './app/Extras';
@@ -293,7 +296,8 @@ bindTrailMap(trailMap);
 // The best runs from each start, kept as ghosts and as a track in the snow (app/RunsKept).
 const runs = makeRunsKept({
   params, seed, quality, spline, terrain, features, scene, camera, trailMap, physics, ride, shape: world.shape, toolRides: autopilotMode || virtualDriverMode,
-  tricks: () => tricks, campaign: () => campaign, dares: () => dares, living: () => living, rememberRide: () => rememberRide,
+  tricks: () => tricks, campaign: () => campaign, dares: () => dares, rivalry: () => rivalry, living: () => living, rememberRide: () => rememberRide,
+  onBoard: () => !(foot.active || heliRide.active || liftRide.active || driving() || saver.on),
 });
 const { bestRun, bestTrack, ghosts, keep: keepBest } = runs;
 // Riding with friends (src/net): up to eight in a room, joined by a code or ?room=CODE.
@@ -462,6 +466,12 @@ xr.onBegin = () => {
   flow.begin(false); // the start is built while the player gets settled
 };
 xr.onChoice = (what) => {
+  if (what === 'dare') {
+    const later = 'It waits in the menu, for when you take the headset off.';
+    xr.tell('Your run is saved', later);
+    void copyLast().then((said) => { if (said) xr.tell(said, `Paste it to your friend.\n${later}`); });
+    return;
+  }
   if (what === 'leave') { void xr.manager.current?.end(); return; }
   if (what !== 'on') { vrRide.ride = what; xr.recalibrate(); return; }
   xr.resume();
@@ -513,11 +523,18 @@ const foot = makeFoot({
 const tracks = makeCampaignRide({
   params, tooling, room, friends, competition, sound, bus, tricks, physics, ride, menu, xr, comfort, carSave, renderer, scene, origin, spline, terrain, features, foot, saver, mountains,
   backOnBoard, placePicked: () => { sittings++; }, // (who picks a place wants that one: no dream first)
-  flow: () => flow, heliRide: () => heliRide, liftRide: () => liftRide, padPlay: () => padPlay, result: (card) => results.track(card),
+  flow: () => flow, heliRide: () => heliRide, liftRide: () => liftRide, padPlay: () => padPlay, result: (card) => results.track(card), words: () => rivalry.words,
 });
 const { campaign, scoreBook, lineOfDay, games, goingTo, bigWords, again: rideAgain, rideFrom } = tracks;
 // "Beat my run": the best run on a track as a link, and the one this page was opened with (app/Dares).
-const dares = new Dares(campaign, bestRun, { y: (s) => spline.y(s), over: (t, s, l) => features.over(t, s, l) }, () => room.name, builtAt());
+const dares = new Dares(campaign, bestRun, { y: (s) => spline.y(s), over: (t, s, l) => features.over(t, s, l) }, () => room.name, builtAt(),
+  { seed, faces: world.shape !== null, print: runs.openPrint, go: tracks.startAt }, runs.lastRun);
+// Whoever stops, wherever that is, can send the ride before to a friend; and a friend's ride is there to be beaten.
+const rivalry = new Rivalry(runs.lastRun, { say: bigWords, bank: () => { tricks.bank(); runs.lastRun.count(tricks.score); }, result: (card) => results.rival(card) });
+const stopLine = new StopLine(dares, keepBest, !!touch);
+/** The link on the clipboard, from inside the headset. (No box to copy it from can be seen in there: where the browser won't, it waits in the menu.) */
+const copyLast = async (): Promise<string> => { const link = dares.last(); return link && await copyQuietly(link.url) ? 'Link copied' : ''; };
+xr.offer = () => { keepBest(); return dares.fresh ? { text: DARE, about: `This run: ${dares.own!.title}, saved.` } : null; };
 buildings.add(tracks.marks);
 // What the levels bring: jackets, boards, snow trails (progress/Ladder). Chosen in the menu, worn in every view.
 const wardrobe = new Wardrobe(browserStore(), () => campaign.rider);
@@ -705,7 +722,7 @@ const flow = new RunFlow({
     const placed = params.has('start') || params.has('lat');
     const told = placed || autopilotMode || virtualDriverMode, own = campaign.startPoint();
     // (the calm ride has its own gentle start, wherever the helicopter was left before)
-    const at = campaign.track ? own! : ride.calm && !told ? CALM_START : own ?? ride.dropAt ?? (told ? { s: startS, l: startL } : carSave.startPoint());
+    const at = campaign.track ? own! : ride.calm && !told && !(ride.dropAt && dares.begin(ride.dropAt)) ? CALM_START : own ?? ride.dropAt ?? (told ? { s: startS, l: startL } : carSave.startPoint());
     heliRide.end();
     leaveLift();
     ride.start = at;
@@ -770,7 +787,7 @@ function backOnBoard(turn: number, speed: number, there: Float64Array | null = n
 }
 /** Start (or, on entering or leaving VR, re-start) from the top: the dream only ever opens the first run of a visit. */
 function beginSitting(): void {
-  ride.dropAt = null;
+  if (ride.dropAt && !dares.begin(ride.dropAt)) ride.dropAt = null; // (a friend's ride to beat waits at its own start, in the headset too)
   flow.begin(dreamPolicy.shouldDream({
     override: dreamOverride(), tooling, vr: xr.active, firstRun: sittings++ === 0,
   }));
@@ -977,7 +994,7 @@ function renderFrame(alpha: number): void {
   const underWay = !ride.over && (flow.state === 'run' || flow.state === 'crash');
   const rideDt = Math.max(0, s.time - rideTime);
   rideTime = s.time;
-  if (underWay) runs.record();
+  if (underWay) { runs.record(); rivalry.frame(ride.s, competition.comboText); }
   // The best line lies behind the best ghost as it rides it, and nowhere without one (in a room, or a line kept untimed).
   bestTrack.update(ride.s, room.count === 0 ? ghosts.lineEnd() : -Infinity);
   // Well behind what anything still asks about (an avalanche's crown, zones just ridden through): a
@@ -1227,6 +1244,8 @@ function renderFrame(alpha: number): void {
   if (jump || (hail && !heliRide.active && !liftRide.active)) crew.ask();
   crew.jump(dt);
   dreamLine.update(dt, now);
+  stopLine.update(dt, !menu.open && !xr.active && !saver.on && !startHint.on && !campaign.done && !rivalry.done && !ride.atHeli && s.grounded && !s.crashed && !foot.active && !heliRide.active && !liftRide.active && !driving()
+    && (atStart || !ride.over && flow.state === 'run' && physics.speed < 0.6));
   if (menu.open) {
     crosshair.show(false);
     heliRide.offer(false);
@@ -1257,7 +1276,7 @@ function renderFrame(alpha: number): void {
   if (xrNew & (1 << 11) && !menu.open) settings.set('station', stationAfter(settings.now.station, 1));
   ride.xrButtonsWas = xrButtons;
   // R / Menu: a new run from the summit, at any time.
-  if (ride.over || campaign.done ? desktop.isDown('KeyR') || pressUp || padPlay.restart : flow.state !== 'hold' && !avalanches.held() && (desktop.isDown('KeyR') || padPlay.restart)) rideAgain();
+  if (ride.over || campaign.done || rivalry.done ? desktop.isDown('KeyR') || pressUp || padPlay.restart : flow.state !== 'hold' && !avalanches.held() && (desktop.isDown('KeyR') || padPlay.restart)) rideAgain();
   // No keyboard in the headset: a raised hand, a pinch or a trigger on the result card.
   if (xr.takeRestart() && !campaign.again() && flow.restart()) comfort.blink(); // (waiting for the room: nobody is moved yet)
   // A dream already seen can be left early.
@@ -1317,7 +1336,7 @@ const pace = quality === PHONE || params.has('pace') ? new FramePace(renderer, (
 
 // Debug handle for automated screenshots / soak checks.
 carSave.onLaunch = () => { if (flow.restart() && xr.active) comfort.blink(); };
-(window as unknown as { __game: unknown }).__game = { rockWalls, powderPatch, extras: extras.on, campaign, games, origin, sound, foot, room, competition, spray, friends, menu, trickWords, saver, heli, heliStop, heliBoard, heliRide, sledRide, sledPark, takeSled, takeHeli: pilot.take, renderer, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, wholeView, world, railView, kickerView, iceView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { ride.view = v; applyView(); } };
+(window as unknown as { __game: unknown }).__game = { rockWalls, powderPatch, extras: extras.on, ride, lastRun: runs.lastRun, campaign, games, origin, sound, foot, room, competition, spray, friends, menu, trickWords, saver, heli, heliStop, heliBoard, heliRide, sledRide, sledPark, takeSled, takeHeli: pilot.take, renderer, bestTrack, ghosts, carSave, physics, spline, features, terrain, terrainView, farView, wholeView, world, railView, kickerView, iceView, tricks, scene, camera, xr, comfort, quality, chase, riderModel, flow, dreamPolicy, setView: (v: 'first' | 'third') => { ride.view = v; applyView(); } };
 
 // --- Friends in the room -----------------------------------------------------------------------
 const crew = makeFriends({
@@ -1350,7 +1369,7 @@ const teaching = makeTeaching({ params, tooling, desktop, touch, padPlay, source
 // --- The helicopter behind the menu (app/HeliMenu) --------------------------------------------------
 const heliMenu = makeHeliMenu({
   ride, physics, spline, world, camera, xr, comfort, settings, menu, framing, saver, foot, flow, origin, day, carSave, heli, heliRide, heliStop, heliBoard,
-  takeHeli: pilot.take, backOnBoard, callMenu, rideFrom,
+  takeHeli: pilot.take, backOnBoard, callMenu, rideFrom, dares, keepBest, copyLast,
 });
 // --- The menu -----------------------------------------------------------------------------------
 /** The menu called back while riding or waiting (Esc, the mouse let go, B on the pad at the start). */
@@ -1364,6 +1383,7 @@ function openMenu(): void {
   ride.view = 'third';
   applyView();
   desktop.letGo();
+  keepBest(); // (stopped: the ride so far can be sent to a friend)
   menu.show(room.state === 'in' ? 'friends' : 'ride', !(flow.state === 'hold' && physics.state.holding));
   app.look();
 }

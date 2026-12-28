@@ -220,6 +220,9 @@ export class BestRun {
     at.time = p.time;
   }
 
+  /** Points of the line ridden so far. */
+  get length(): number { return this.started ? this.rec.n : 0; }
+
   private note(i: number, stood: number): void {
     if (this.notes >= NOTES) return;
     this.noteAt[this.notes] = i;

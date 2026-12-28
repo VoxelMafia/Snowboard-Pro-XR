@@ -24,7 +24,7 @@ import type { CarSave } from '../progress/CarSave';
 import { carPoints } from '../progress/Level';
 import type { HeliPeak } from '../progress/Progress';
 import type { FriendRiders } from '../render/FriendRiders';
-import type { Competition } from '../score/Competition';
+import type { Competition, Words } from '../score/Competition';
 import type { ChunkGenerator } from '../terrain/ChunkGenerator';
 import type { SlopeSpline } from '../terrain/SlopeSpline';
 import type { TrickTracker } from '../training/TrickTracker';
@@ -44,13 +44,15 @@ export interface CampaignRideDeps {
   placePicked(): void;
   // Made later than this:
   flow: () => RunFlow; heliRide: () => HeliRide; liftRide: () => LiftRide; padPlay: () => GamepadPlay; result: (card: Card | null) => void;
+  /** What the corner says on the free mountain, if anything but the points (a friend's ride to beat). */
+  words: () => Words | null;
 }
 
 /** The campaign as it is ridden: its tracks (src/campaign), the line of the day, friends' mini games, and the way to a place. */
 export function makeCampaignRide(deps: CampaignRideDeps) {
   const {
     params, tooling, room, friends, competition, sound, bus, tricks, physics, ride, menu, xr, comfort, carSave, renderer, scene, origin,
-    spline, terrain, features, foot, saver, mountains, backOnBoard, placePicked, flow, heliRide, liftRide, padPlay, result,
+    spline, terrain, features, foot, saver, mountains, backOnBoard, placePicked, flow, heliRide, liftRide, padPlay, result, words,
   } = deps;
   const lineOfDay = new LineOfDay(browserStore());
   // The campaign (src/campaign): tracks that never change on the flanks of the mountain, alone or with the room.
@@ -123,7 +125,7 @@ export function makeCampaignRide(deps: CampaignRideDeps) {
       gameRider.riding = (gameRider.under || state === 'hold') && !foot.active && !heliRide().active && !liftRide().active;
       gameRider.grounded = s.grounded; gameRider.rail = !!s.rail; gameRider.crashed = s.crashed;
       games.frame(dt, !campaign.track, gameRider);
-      if (!campaign.track) competition.over = games.words;
+      if (!campaign.track) competition.over = games.words ?? words();
       goingTo.frame();
       trackMarks.update(origin);
     },
@@ -136,6 +138,13 @@ export function makeCampaignRide(deps: CampaignRideDeps) {
       placePicked();
       goingTo.then(() => { headed = null; if (flow().restart() && xr.active) comfort.blink(); });
       goingTo.then(() => { if (menu.open) { menu.hide(); menu.onPlay?.(); } });
+    },
+    /** To a place a friend's link names: every run begins there until another start is picked. */
+    startAt(at: { s: number; l: number }): void {
+      ride.dropAt = headed = at;
+      campaign.leave();
+      placePicked();
+      goingTo.then(() => { headed = null; flow().restart(); });
     },
     /** The track the page was opened with, and the menu's list of them. */
     open(): void {
