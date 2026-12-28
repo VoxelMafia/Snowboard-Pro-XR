@@ -37,6 +37,29 @@ export class Pinned {
   }
 }
 
+/** At the bottom of a crack for this long (s) nobody gets out by themselves: snow this much higher (m), this near up the hill and down it (m). Looked at so often (s). */
+const SUNK = 1.5, WALLS = 4, UP_HILL = 3.5, DOWN_HILL = 4.5, LOOKS = 0.1;
+
+/**
+ * Watches a rider for the cracks across the slope, too deep and too steep to be ridden out of: step() is true once one has
+ * been down there for a while, as soon as they are on the board again if they fell.
+ */
+export class Sunk {
+  private down = 0;
+  private look = 0;
+  step(dt: number, s: number, l: number, state: { grounded: boolean; crashed: boolean; rail: unknown }, height: (s: number, l: number) => number): boolean {
+    if ((this.look += dt) < LOOKS) return false;
+    const past = this.look, here = height(s, l);
+    this.look = 0;
+    // (in the air over it, between two hits on its walls, they are still in there)
+    if (state.rail || height(s + DOWN_HILL, l) - here < WALLS || height(Math.max(0, s - UP_HILL), l) - here < WALLS) { this.down = 0; return false; }
+    if (this.down > 0 || state.grounded || state.crashed) this.down += past;
+    if (this.down < SUNK || state.crashed || !state.grounded) return false;
+    this.down = 0;
+    return true;
+  }
+}
+
 /** How far a way out may lie, how much lower, and how much its snow has to fall away from there, metres. */
 const REACH = 64, STEP = 4, LOWER = 2, FALLS = 3, RUN = 18;
 const xz = new Float64Array(2);

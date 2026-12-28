@@ -16,6 +16,8 @@ export interface GroundSample {
    * tube's floor for a rider inside it, the spur's top for one riding over it. Left out: the top.
    */
   probeY?: number | undefined;
+  /** Set by the ground: this is a tunnel's floor, the snow on top of it lies higher. */
+  roofed?: boolean;
   /** The sample looks ahead of whoever asks: a roof they ride on may rise in front of them (physics/Solids). */
   ahead?: boolean;
   /**

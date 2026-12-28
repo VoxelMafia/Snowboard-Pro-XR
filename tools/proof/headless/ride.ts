@@ -146,7 +146,7 @@ export function ride(g: Ground, o: Plan): Ride {
   const rock = floor.rock = physics.ragdoll.rock = new RockWalls(features, spline, height);
   physics.bindings.moment.random = () => rng.next();
   // (speed.mjs also rides the version before with this file: that one may not have it yet)
-  const pinned = 'Pinned' in help ? new help.Pinned() : null;
+  const pinned = 'Pinned' in help ? new help.Pinned() : null, crack = 'Sunk' in help ? new help.Sunk() : null;
   const auto = new AutoPop(), pipe = new PipeAir(spline, terrain), wedged = new help.Wedged(), gaps = new GapWatch(), input = createInput(), pad = new GamepadRider();
   const axes = [0, 0, 0, 0], buttons = Array.from({ length: 12 }, () => ({ pressed: false, value: 0 })), held = { axes, buttons, mapping: 'standard', connected: true };
   pad.source = () => held; pad.ride = physics;
@@ -335,6 +335,7 @@ export function ride(g: Ground, o: Plan): Ride {
     o.each?.(physics, s, l, clock);
     if (o.mark && n % o.mark === 0) log.marks.push(`${st.position.x},${st.position.y},${st.position.z}`);
 
+    const caught = !t && !inside && (crack?.step(DT, s, l, st, height) ?? false);
     if (st.crashed) {
       if (!fallen) { fallYaw = Math.hypot(wasV.x, wasV.z) > 1 ? Math.atan2(-wasV.x, -wasV.z) : -spline.heading(s, l); rising = 0; wait = rng.next() < 0.5 ? 0.9 : 0.3; if (o.once) break; }
       const k = physics.crash;
@@ -357,6 +358,7 @@ export function ride(g: Ground, o: Plan): Ride {
     }
     if (t) { if (inGap(t, s) && st.grounded && v < 3 && still > 2) backUp(0, 8); continue; }
     if (gaps.step(DT, s, l, st.grounded && !st.rail, height)) backUp(0, 8);
+    else if (caught && help.wayOut(up, s, l, gs, spot)) backUp(spot[2]!, 8, true);
     else if (wedged.step(DT, s, l, (physics.shoving || physics.atRock || held) && !inside, physics.atRock || held) && help.wayOut(up, s, l, gs, spot)) { say('lifted-out', 'cannot get going for 4 s and is put down elsewhere by the game'); backUp(spot[2]!, 8, true); }
   }
   worth();
