@@ -15,6 +15,8 @@ const JUMP = 3, KEPT = 0.96;
 const HARDEST = 18, SOFTER = 3;
 /** So far below the road its outer edge may throw them, m of s. */
 const BEYOND = 80;
+/** The taper at a pull-out's end is open to a landing up to this share of its width. */
+const LOT_END = 0.5;
 const G = 9.81, DT = 0.03;
 
 const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
@@ -43,7 +45,7 @@ export class RoadGaps {
       const ways = this.ways(n, k, b);
       for (let i = 0; i < ways.length; i++) open = Math.max(open, smooth((reach - Math.abs(l - ways[i]!)) / GAP_EASE));
     }
-    return open * (1 - lot);
+    return open * (1 - smooth((lot - LOT_END) / (1 - LOT_END)));
   }
 
   private ways(n: number, k: number, b: number): readonly number[] {
@@ -62,8 +64,8 @@ export class RoadGaps {
     if (f.runIn === undefined || f.sculpt || f.flow === 'entry' || f.flow === 'needle') return false;
     const { roads, spline } = this, l = f.lateral, lip = f.s + f.inRun, rs = roads.roadS(n, l);
     if (rs < lip + NEAREST || rs > lip + FURTHEST) return false;
-    // (a pull-out is where the car waits: it stays whole)
-    if (roads.lotWidth(n, l - GAP_HALF) > 0 || roads.lotWidth(n, l + GAP_HALF) > 0) return false;
+    // (a pull-out is where the car waits: it stays whole, only its tapered end gives way)
+    if (roads.lotWidth(n, l) > LOT_END) return false;
     // (the snow down the kicker's middle once a metre from the lip on: every speed rides the same)
     const height = (s: number): number => spline.y(s) + this.features.groundOffset(s, l) + landingRise(f, s - lip);
     const middle = height(rs), last = Math.ceil(rs - lip + BEYOND) + 3;

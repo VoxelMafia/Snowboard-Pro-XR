@@ -14,7 +14,7 @@ const FACES = [-200, 39800, 79800, 119800];
 describe('a road in the landing of a kicker', () => {
   const g = makeGround({});
   // (lip s / l; every one threw its riders onto the level road at 20 to 27 m/s into the snow, the first two all of them, 2026-12-28)
-  it.each([[7149, -555], [7154, 189], [8143, 120470], [6146, -550], [3148, -329], [8190, 119924], [4144, -550]])('%i / %i: rolled in slowly or fast, nobody comes down too hard', (lip, l) => {
+  it.each([[7149, -555], [7154, 189], [8143, 120470], [6146, -550], [3148, -329], [8190, 119924], [4144, -550], [20156, 142]])('%i / %i: rolled in slowly or fast, nobody comes down too hard', (lip, l) => {
     const f = hitsIn(g, lip - 60, lip + 3, l, 5).find((x: Feature) => x.runIn !== undefined && Math.abs(x.s + x.inRun - lip) < 1.5 && Math.abs(x.lateral - l) < 1.5)!;
     expect(f, 'the kicker stands where it always stood').toBeDefined();
     for (const v of [10, 16, 22]) {

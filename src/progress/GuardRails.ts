@@ -15,6 +15,8 @@ export const GUARD_PIECE = 4;
 export const GUARD_HEIGHT = 0.75;
 /** The furthest a stretch moves along the road to make way for a landing, metres (further, and near() would not find it). */
 const GUARD_ASIDE = 60;
+/** The shortest one that had to make way, metres. */
+const GUARD_SHORT = 12;
 /** How far in from the shelf's outer edge the posts stand, metres. */
 const GUARD_IN = 0.45;
 
@@ -89,20 +91,21 @@ export class GuardRails implements RailProvider {
         start = NaN;
         if (!inside) break;
       }
-      if (this.roads.gap && best1 - best0 >= GUARD_MIN) {
+      const moved = this.roads.gap !== null && best1 - best0 >= GUARD_MIN;
+      if (moved) {
         // Where the slope runs on through the road below a kicker, the stretch moves along to the nearest whole piece of road, shorter only where none is long enough.
         const whole = (l0: number, long: number): boolean => {
           for (let l = l0; l <= l0 + long + 1e-6; l += 1) if (this.roads.gap!(n, l) > 0 || this.cut(n, l)) return false;
           return true;
         };
         let at = NaN, long = best1 - best0;
-        for (; long >= GUARD_MIN; long -= 4) {
+        for (; long >= GUARD_SHORT; long -= 4) {
           for (let d = 0; d <= GUARD_ASIDE && Number.isNaN(at); d += 2) at = whole(best0 - d, long) ? best0 - d : whole(best0 + d, long) ? best0 + d : NaN;
           if (!Number.isNaN(at)) break;
         }
         best0 = at; best1 = at + long; // (nowhere near: NaN, none)
       }
-      if (best1 - best0 >= GUARD_MIN) {
+      if (best1 - best0 >= (moved ? GUARD_SHORT : GUARD_MIN)) {
         if (wait) {
           if (this.jobKey !== key) { this.jobKey = key; this.job = this.roads.prepareCenter(n, best0, best1); }
           const until = performance.now() + 1;
