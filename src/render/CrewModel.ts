@@ -197,6 +197,16 @@ export function drawOutfits(u: CrewUniforms, random: () => number = Math.random)
   }
 }
 
+/** Bronze, silver and gold: the whole suit, its darker parts, and the edge that glows at night. */
+const METALS = [[0xa85a24, 0x6b3412, 0xff8a3c], [0xe2dbd0, 0x8f8a82, 0xf4f1ec], [0xffc21a, 0xb87800, 0xffd84a]] as const;
+
+/** Rider k all in one metal (1 bronze, 2 silver, 3 gold), head to board: nobody else looks like that. */
+export function dressInMetal(u: CrewUniforms, k: number, metal: 1 | 2 | 3): void {
+  const [suit, dark, glow] = METALS[metal - 1]!;
+  SLOTS.forEach((slot, i) => u.uPalette.value[k * SLOTS.length + i]!.set(slot === 'edge' ? glow : slot === 'yoke' || slot === 'shade' || slot === 'rib' || slot === 'glove' || slot === 'gaiter' ? dark : suit));
+  u.uPalette.value[k * SLOTS.length + SLOTS.indexOf('lens')]!.set(0x15181d);
+}
+
 const VERTEX_PARS = /* glsl */ `
   attribute vec4 aPose, aWeight;
   attribute vec2 aFade;

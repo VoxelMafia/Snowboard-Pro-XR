@@ -20,6 +20,7 @@ import type { TrickTracker } from '../training/TrickTracker';
 import type { QualityProfile } from '../vr/QualityProfile';
 import { trackKey, type Dares } from './Dares';
 import type { Rivalry } from './Rivalry';
+import type { MedalGhosts } from '../campaign/MedalGhosts';
 import type { Ride } from './Ride';
 import { runsFrom } from './WhichMountain';
 
@@ -34,12 +35,12 @@ export interface RunsKeptDeps {
   /** The rider is on the board and rides it themself: not flying, driving, walking, up a lift, or watching the dream line. */
   onBoard: () => boolean;
   // Made later than this:
-  tricks: () => TrickTracker; campaign: () => Campaign; dares: () => Dares; rivalry: () => Rivalry; living: () => LivingWorld | null; rememberRide: () => boolean;
+  tricks: () => TrickTracker; campaign: () => Campaign; dares: () => Dares; rivalry: () => Rivalry; medalGhosts: () => MedalGhosts; living: () => LivingWorld | null; rememberRide: () => boolean;
 }
 
 /** The best runs from each start and on each track: kept, and there again as ghosts and as a track in the snow. */
 export function makeRunsKept(deps: RunsKeptDeps) {
-  const { params, seed, quality, spline, terrain, features, roads, scene, camera, trailMap, physics, ride, shape, bestTrack, toolRides, tricks, campaign, dares, rivalry, living, rememberRide, onBoard } = deps;
+  const { params, seed, quality, spline, terrain, features, roads, scene, camera, trailMap, physics, ride, shape, bestTrack, toolRides, tricks, campaign, dares, rivalry, medalGhosts, living, rememberRide, onBoard } = deps;
   try { forgetOldRuns(localStorage); forgetOldTracks(localStorage); } catch { /* no storage: nothing kept anyway */ }
   const bestRun = new BestRun(browserStore());
   /** Every kept best run rides along as a ghost, waiting with the rider at the start; the few nearest in sight are drawn. */
@@ -61,8 +62,12 @@ export function makeRunsKept(deps: RunsKeptDeps) {
   /** The ride just ridden is kept; `ground`: that of the ride that begins at `at` on the free mountain. */
   const follow = (at: Spot, score: number): void => { const ground = openPrint(at); if (ground === null || toolRides && !params.has('count')) lastRun.start = null; else lastRun.begin(at, null, ground, score); };
   const rideSample = { s: 0, l: 0, down: false, time: 0, y: 0, yaw: 0, flip: 0, edge: 0, rail: 0, grab: 0, crashed: false };
+  /** Puts the ghosts of the ride that has begun at its start (again, once the medals' runs are there). */
+  let gather = (): void => {};
   return {
     bestRun, ghosts, lastRun, openPrint,
+    /** The medals' runs have been fetched: on a track whose start the rider still stands at, their ghosts come up too. */
+    medalsHere(): void { if (ghosts.waiting) gather(); },
     /** The run so far: if it is one of the best, and as the last one ridden. */
     keep(): void {
       lastRun.stop(campaign().track ? campaign().ghostScore(tricks().score) : undefined);
@@ -83,7 +88,13 @@ export function makeRunsKept(deps: RunsKeptDeps) {
       rivalry().begin(open, at);
       bestTrack.show(rival?.run ?? open?.run ?? toBeat[0] ?? null);
       trailMap.clear(); // fresh snow: no track of the last run lies ahead of anyone
-      if (open) ghosts.show([open.run], at.s, at.l, open.name, false); else ghosts.show(rival ? [rival.run] : toBeat, at.s, at.l, rival?.name);
+      // (a friend's points are to be beaten, not their time: that ghost waits for the rider; on a track the medals' own ghosts ride along)
+      gather = () => {
+        const guests = open ? [{ run: open.run, name: open.name, strict: false }] : rival ? [{ run: rival.run, name: rival.name, strict: true }] : track ? medalGhosts().of(track) : [];
+        // (among the medals only one's very best: nobody else without a name)
+        ghosts.show(open || rival ? [] : guests.length > 0 ? toBeat.slice(0, 1) : toBeat, at.s, at.l, guests);
+      };
+      gather();
     },
     /** Once a picture while the run is on: where the rider is and what they do. */
     record(): void {
@@ -113,6 +124,7 @@ export function makeRunsKept(deps: RunsKeptDeps) {
       lastRun.forget();
       const memory = living()?.memory;
       if (memory) memory.lines = [];
+      gather = () => {};
       ghosts.show([], ride.start.s, ride.start.l);
       bestTrack.show(null);
       trailMap.clear();

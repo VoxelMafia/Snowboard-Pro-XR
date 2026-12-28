@@ -58,6 +58,7 @@ Needs it another moment, add it to `src/app/Extras.ts` and its one call to `main
 | The campaign as it is ridden, the line of the day, friends' mini games, the way to a picked place | `src/app/CampaignRide.ts` (`tracks` in main.ts; the tracks and their rules: `src/campaign/`) | |
 | The best runs: kept, forgotten, shown as ghosts and as a track in the snow | `src/app/RunsKept.ts` (`runs` in main.ts; the files: `src/progress/ExportRuns.ts`) | |
 | The end of a run: its card on the page and in the headset | `src/app/Results.ts` (`results` in main.ts; the card itself: `src/score/ResultCard.ts`) | |
+| A ghost for every medal of a track | `src/campaign/MedalGhosts.ts`, `src/campaign/medalRuns.ts` (the rides, made by `tools/campaign/medals.mjs`; the riders: `tests/medalRider.ts`) | `tests/medal-runs.test.ts` |
 | "Beat my run": a run as a link to a friend, the link a page was opened with | `src/app/Dares.ts` (the link itself: `src/campaign/Dare.ts`, `src/progress/RunPack.ts`; passing it on: `src/app/PassOn.ts`) | |
 | Stop anywhere and send that ride to a friend: the last ride kept, as a link, the contest against a friend's | `src/progress/LastRun.ts` (kept through `runs.keep()`), `src/campaign/OpenDare.ts` (the link), `src/app/Rivalry.ts` (corner words, verdict), `src/app/StopLine.ts` (the line on the snow; the menu, the stop card in the headset and the helicopter's board ask `Dares.own`) | |
 | Start: shaders warmed, the place laid out, first pictures | `src/app/Start.ts` | |
