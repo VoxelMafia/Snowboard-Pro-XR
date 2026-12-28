@@ -10,6 +10,7 @@ import { RailRenderer } from '../src/render/RailRenderer';
 import { ChunkGenerator } from '../src/terrain/ChunkGenerator';
 import { FeaturePlacer, SPAWN_S, type Feature, type LineLook } from '../src/terrain/FeaturePlacer';
 import { SlopeSpline } from '../src/terrain/SlopeSpline';
+import { rideWorld } from './dream/lineRider';
 import { InclinedPlane } from './helpers';
 import { Vector3 } from 'three';
 import * as THREE from 'three';
@@ -129,9 +130,10 @@ describe('more rail lines: avalanche fences, pasture fence, ropeway cable', () =
   }
 
   it('nobody rides through an avalanche fence: whoever comes across it, from either side, is held on theirs', () => {
-    const { fp, terrain } = world(1337);
+    const { features: fp, ground: terrain } = rideWorld();
     // (those of the open bowls turn a rider aside, the canyon's is hit)
     const bowls = linesOf(fp, 'bowl', 'avyFence').flatMap((o) => o.lines.map((ps) => ps[1] ?? ps[0]!)), canyon = fp.section(45, 399).filter((f) => f.look === 'avyFence');
+    expect(bowls.map((f) => fp.railFor(f)!.bare)).not.toContain(true); expect(canyon.map((f) => fp.railFor(f)!.bare)).not.toContain(false);
     expect(bowls.length).toBeGreaterThan(0); expect(canyon.length).toBeGreaterThan(0);
     let tried = 0;
     for (const f of [...bowls, ...canyon]) {
@@ -152,6 +154,30 @@ describe('more rail lines: avalanche fences, pasture fence, ropeway cable', () =
       }
     }
     expect(tried).toBeGreaterThan(10);
+  }, 60000);
+
+  it('met at a slant a fence of the canyon is scraped along or slid on, never a fall', () => {
+    const { features: fp, ground: terrain } = rideWorld();
+    let scraped = 0;
+    for (const f of fp.section(45, 399).filter((q) => q.look === 'avyFence')) for (const from of [-1, 1]) {
+      const r = fp.railFor(f)!, d = Math.hypot(r.dir.x, r.dir.z), dx = r.dir.x / d, dz = r.dir.z / d, ax = -dz * from, az = dx * from;
+      const p = new SnowboardPhysics(terrain, ARCADE_PHYSICS, new EventBus<GameEvents>(), fp, fp), input = createInput(), c = Math.cos(0.44), q = Math.sin(0.44);
+      p.reset(r.a.x + dx + ax * 1.2, r.a.z + dz + az * 1.2, dx * c - ax * q, dz * c - az * q, 18);
+      // (a bank beside it may turn that into a square hit)
+      const v = p.state.velocity;
+      if (Math.abs(v.x * ax + v.z * az) > 0.55 * Math.hypot(v.x, v.z)) continue;
+      let through = 0, touched = false, rode = false;
+      for (let i = 0; i < 36; i++) {
+        p.step(input, 1 / 120);
+        const x = p.state.position.x - r.a.x, z = p.state.position.z - r.a.z, along = x * dx + z * dz;
+        rode ||= p.state.rail !== null;
+        touched ||= p.stone.time > 0;
+        if (!rode && along > 0 && along < r.length * d) through = Math.max(through, -(x * ax + z * az));
+        expect(p.state.crashed, `fence at s ${f.s.toFixed(0)} l ${f.lateral.toFixed(0)}, from ${from}`).toBe(false);
+      }
+      if (touched && !rode) { scraped++; expect(through).toBeLessThan(0.1); expect(p.speed).toBeGreaterThan(9); }
+    }
+    expect(scraped).toBeGreaterThan(3);
   }, 60000);
 
   it('drawn: fences, pasture fence and the cable are one mesh a line, the cable with its pylons', () => {
