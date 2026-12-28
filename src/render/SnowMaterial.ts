@@ -599,7 +599,8 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           if (coarse > 0.0) beds = mix(beds, rockBeds(vec3(dip, along, rp.y) * octave * 0.5, true), fract(coarse));
           rockStrata = beds.x;
           float ledges = beds.y, joints = beds.z;
-          float micro = mix(rockGrain(rp * 6.3, side), 0.5, smoothstep(90.0, 300.0, length(vViewPosition)));
+          float micro = 0.5, microFar = smoothstep(90.0, 300.0, length(vViewPosition));
+          if (microFar < 1.0) micro = mix(rockGrain(rp * 6.3, side), 0.5, microFar);
           #ifdef SNOW_SEA
           // (from the air the fine ledges are far smaller than a pixel: they give way to beds tens of metres thick)
           float rockFar = smoothstep(500.0, 1800.0, length(cameraPosition - vSnowWorld));
@@ -618,33 +619,36 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           rockAmt = smoothstep(0.34, 0.58, rockSignal);
 
           // Loose dark scree stones scattered along the snow-rock apron and wind-scoured crests.
-          float pebble = snowNoise(rp.xz * 4.2 + rp.y * 1.3) * 0.65 + micro * 0.35;
           float apron = smoothstep(0.08, 0.48, vRock) * (1.0 - rockAmt) + smoothstep(0.90, 0.995, vRelief.y) * 0.18 * (1.0 - vPiste);
-          screeAmt = smoothstep(0.76, 0.91, pebble) * clamp(apron, 0.0, 1.0);
+          if (apron > 0.0) screeAmt = smoothstep(0.76, 0.91, snowNoise(rp.xz * 4.2 + rp.y * 1.3) * 0.65 + micro * 0.35) * min(apron, 1.0);
 
-          // Stratified alpine rock palette: dark wet gneiss in fissures, cold blue-slate, warm iron-stained feldspar & quartz flecks.
-          vec3 darkSlate = vec3(0.036, 0.039, 0.047);
-          vec3 coldGranite = vec3(0.145, 0.152, 0.168);
-          vec3 warmOchre = vec3(0.235, 0.192, 0.156);
-          vec3 granite = mix(darkSlate, coldGranite, smoothstep(0.18, 0.78, rockCrag));
-          granite = mix(granite, warmOchre, smoothstep(0.48, 0.86, rockStrata) * 0.62);
-          granite *= (0.52 + 0.78 * ledges) * (1.0 - 0.38 * rockCrevice);
-          granite += vec3(0.06, 0.062, 0.065) * smoothstep(0.78, 0.95, micro) * (1.0 - rockCrevice); // quartz mineral flecks
+          // (Most of the ground that comes this far is snow after all: what its stone looks like is worked out only where some shows.)
+          if (max(rockAmt, screeAmt) > 0.0) {
+            // Stratified alpine rock palette: dark wet gneiss in fissures, cold blue-slate, warm iron-stained feldspar & quartz flecks.
+            vec3 darkSlate = vec3(0.036, 0.039, 0.047);
+            vec3 coldGranite = vec3(0.145, 0.152, 0.168);
+            vec3 warmOchre = vec3(0.235, 0.192, 0.156);
+            vec3 granite = mix(darkSlate, coldGranite, smoothstep(0.18, 0.78, rockCrag));
+            granite = mix(granite, warmOchre, smoothstep(0.48, 0.86, rockStrata) * 0.62);
+            granite *= (0.52 + 0.78 * ledges) * (1.0 - 0.38 * rockCrevice);
+            granite += vec3(0.06, 0.062, 0.065) * smoothstep(0.78, 0.95, micro) * (1.0 - rockCrevice); // quartz mineral flecks
 
-          // The canyon side's is black volcanic rock: level beds, the same as in its walls (StoneMaterial).
-          if (vSnowSL.x > ${SANDY[0].toFixed(1)} && vSnowSL.x < ${SANDY[1].toFixed(1)}) {
-            sandAmt = rockAmt;
-            float level = rp.y + uStrata + (snowNoise(rp.xz * 0.05) - 0.5) * 1.6;
-            vec4 bed = strata(level, rockPx);
-            float fineBeds = (snowNoise(vec2(level * 3.1, strike * 0.05)) * 0.6 + snowNoise(vec2(level * 9.0, strike * 0.11)) * 0.4 - 0.5) * (1.0 - smoothstep(0.06, 0.25, rockPx));
-            // (close by the grain of the stone and hollows a hand wide)
-            float grit = rockGrit(rp * 0.19, side) * 1.1 + rockGrit(rp * 0.83, side) * 0.8;
-            granite = bed.rgb * (1.0 + fineBeds) * (1.0 + grit) * (0.70 + 0.42 * ledges) * (0.86 + 0.3 * micro) * (1.0 - 0.45 * rockCrevice) * (0.82 + 0.22 * bed.a);
-            granite = mix(granite, granite * vec3(0.48, 0.48, 0.52), smoothstep(0.60, 0.85, snowNoise(vec2(strike * 0.5, rp.y * 0.05))) * 0.6);
+            // The canyon side's is black volcanic rock: level beds, the same as in its walls (StoneMaterial).
+            if (vSnowSL.x > ${SANDY[0].toFixed(1)} && vSnowSL.x < ${SANDY[1].toFixed(1)}) {
+              sandAmt = rockAmt;
+              float level = rp.y + uStrata + (snowNoise(rp.xz * 0.05) - 0.5) * 1.6;
+              vec4 bed = strata(level, rockPx);
+              float fineBeds = 0.0;
+              if (rockPx < 0.25) fineBeds = (snowNoise(vec2(level * 3.1, strike * 0.05)) * 0.6 + snowNoise(vec2(level * 9.0, strike * 0.11)) * 0.4 - 0.5) * (1.0 - smoothstep(0.06, 0.25, rockPx));
+              // (close by the grain of the stone and hollows a hand wide)
+              float grit = rockGrit(rp * 0.19, side) * 1.1 + rockGrit(rp * 0.83, side) * 0.8;
+              granite = bed.rgb * (1.0 + fineBeds) * (1.0 + grit) * (0.70 + 0.42 * ledges) * (0.86 + 0.3 * micro) * (1.0 - 0.45 * rockCrevice) * (0.82 + 0.22 * bed.a);
+              granite = mix(granite, granite * vec3(0.48, 0.48, 0.52), smoothstep(0.60, 0.85, snowNoise(vec2(strike * 0.5, rp.y * 0.05))) * 0.6);
+            }
+            diffuseColor.rgb = mix(diffuseColor.rgb, granite * 0.92, screeAmt * 0.82);
+            diffuseColor.rgb = mix(diffuseColor.rgb, granite, rockAmt);
+            rockShare = min(1.0, rockAmt * dot(granite, vec3(0.299, 0.587, 0.114)) / max(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)), 1e-4));
           }
-          diffuseColor.rgb = mix(diffuseColor.rgb, granite * 0.92, screeAmt * 0.82);
-          diffuseColor.rgb = mix(diffuseColor.rgb, granite, rockAmt);
-          rockShare = min(1.0, rockAmt * dot(granite, vec3(0.299, 0.587, 0.114)) / max(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)), 1e-4));
         }
         // Glacier ice (aRock -1..0): serac faces and crevasse walls, the clear ice of render/IceMaterial.
         // Open water (aRock -2..-1, and below -2 how deep it is, 0..1 more): a tarn mirroring the sky,
