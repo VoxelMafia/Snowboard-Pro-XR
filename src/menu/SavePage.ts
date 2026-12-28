@@ -1,6 +1,7 @@
 import { count, told, type Offer, type SaveDesk } from '../app/SaveDesk';
 import { LARGEST } from '../progress/SaveFile';
 import type { Refused } from '../progress/SaveCode';
+import { copyByHand } from '../app/PassOn';
 import { el } from './controls';
 
 const WRONG: Record<Refused, string> = {
@@ -96,7 +97,7 @@ export class SavePage {
 
   private async copy(b: HTMLButtonElement): Promise<void> {
     const code = this.desk.code();
-    try { await navigator.clipboard.writeText(code); } catch { prompt('Copy this code', code); return; }
+    try { await navigator.clipboard.writeText(code); } catch { if (!copyByHand('Copy this code', code)) return; }
     b.textContent = 'Code copied';
     setTimeout(() => { b.textContent = 'Copy save code'; }, 2000);
   }

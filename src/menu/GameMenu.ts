@@ -1,5 +1,6 @@
 import './menu.css';
-import { DESKTOP, FullScreen, quit } from '../app/Desktop';
+import { DESKTOP, FullScreen, RADIO, quit } from '../app/Desktop';
+import { IN_DISCORD } from '../app/Discord';
 import { FLUX_HOME, STATIONS, STATION_HOME } from '../audio/Radio';
 import { RiderPage } from './RiderPage';
 import { SavePage } from './SavePage';
@@ -17,7 +18,7 @@ import type { TodaySource, TrackCard, TrackSource } from './TrackMenu';
 import { WhereTo, type WhereSource } from './WhereTo';
 import { Choice, el, nudge } from './controls';
 import { keysPicture } from './KeysPicture';
-import { gameAddress, passOn } from '../app/PassOn';
+import { copyByHand, gameAddress, passOn } from '../app/PassOn';
 import { DARE, type DareLink, type DareSource } from '../app/Dares';
 
 const NAME = 'sbx.name';
@@ -216,7 +217,7 @@ export class GameMenu {
     // --- The quick choices in the corner, and the bar at the top
     this.time = new Choice('Time of day', (by) => this.onTime?.(by));
     const dock = el('div', { className: 'dock' }, keysPicture(), keysPicture(true), this.time.root,
-      ...DESKTOP ? [] : [this.pick('Radio', [['', 'Off'], ...STATIONS.map((s) => [s.id, s.name] as const)], () => (settings.now.radio ? settings.now.station : ''), (id) => { if (id) settings.set('station', id); settings.set('radio', id !== ''); })],
+      ...!RADIO ? [] : [this.pick('Radio', [['', 'Off'], ...STATIONS.map((s) => [s.id, s.name] as const)], () => (settings.now.radio ? settings.now.station : ''), (id) => { if (id) settings.set('station', id); settings.set('radio', id !== ''); })],
       this.camera());
     this.back = button('Back', () => this.leave(), 'back');
     const full = this.fullScreen = new FullScreen(() => this.draw());
@@ -418,7 +419,7 @@ export class GameMenu {
 
   /** The pages there are now, in order. */
   private order(): Page[] {
-    return ['ride', ...(this.days ? ['today' as const] : []), ...(this.where ? ['map' as const] : []), ...(this.tracks ? ['tracks' as const] : []), 'friends', 'scores', 'settings'];
+    return ['ride', ...(this.days ? ['today' as const] : []), ...(this.where ? ['map' as const] : []), ...(this.tracks ? ['tracks' as const] : []), ...(IN_DISCORD ? [] : ['friends' as const]), 'scores', 'settings'];
   }
 
   /** To a page: into it, or only to its entry. */
@@ -531,7 +532,7 @@ export class GameMenu {
     const copy = el('button', { type: 'button', className, textContent: text });
     copy.onclick = async () => {
       const url = address();
-      try { await navigator.clipboard.writeText(url); } catch { prompt('Copy this link', url); return; }
+      try { await navigator.clipboard.writeText(url); } catch { if (!copyByHand('Copy this link', url)) return; }
       copy.textContent = 'Link copied';
       setTimeout(() => { copy.textContent = text; }, 2000);
     };
@@ -559,6 +560,7 @@ export class GameMenu {
     this.entries.map.hidden = !this.where;
     this.entries.tracks.hidden = !this.tracks;
     this.entries.today.hidden = !this.days;
+    this.entries.friends.hidden = IN_DISCORD; // (players are joined directly, and Discord lets no such line through)
     this.again.hidden = !this.riding;
     this.fly.hidden = !this.canFly?.();
     this.entries.ride.firstElementChild!.textContent = this.riding ? 'Ride on' : 'Ride';
@@ -734,7 +736,7 @@ export class GameMenu {
       ['View', [this.camera(),
         choose('Spins and flips', 'trickCam', [['full', 'Turn the view'], ['spins', 'Only spins do'], ['off', 'Stay level']]),
         range('Field of view', 'fov'), choose('Graphics, next visit', 'graphics', [['auto', 'Automatic'], ['desktop', 'Full'], ['quest', 'Light']])]],
-      ['Sound', [range('Sound', 'sound'), ...DESKTOP ? [] : [tick('Radio', 'radio'), this.pick('Station', STATIONS.map((s) => [s.id, s.name] as const), () => now.station, (v) => settings.set('station', v)), range('Music', 'music'),
+      ['Sound', [range('Sound', 'sound'), ...!RADIO ? [] : [tick('Radio', 'radio'), this.pick('Station', STATIONS.map((s) => [s.id, s.name] as const), () => now.station, (v) => settings.set('station', v)), range('Music', 'music'),
         el('p', { className: 'small' }, 'Live from ', el('a', { href: STATION_HOME, target: '_blank', rel: 'noopener', textContent: 'Nightride FM' }), ' and ', el('a', { href: FLUX_HOME, target: '_blank', rel: 'noopener', textContent: 'FluxFM' }))]]],
       ['Controls', [range('Mouse speed', 'mouse'), range('Pad rumble', 'rumble'), tick('Jump by itself at lips', 'autoJump')]],
       ['Game', [this.pick<'all' | 'names' | 'none'>('Text while riding', [['all', 'Points, tricks'], ['names', 'Only tricks'], ['none', 'None']], () => (now.scores ? 'all' : now.words ? 'names' : 'none'), (v) => { settings.set('words', v !== 'none'); settings.set('scores', v === 'all'); }), tick('Start with the dream run', 'dream'), this.saveCode, el('div', { className: 'pair' }, this.exportGhosts(button), this.resetGhosts(button)), this.kept]],

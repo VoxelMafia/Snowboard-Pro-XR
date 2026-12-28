@@ -1,8 +1,13 @@
+import { IN_DISCORD } from './Discord';
+
 /**
  * The same game as a program of its own (desktop/): one code base, two builds. `vite build --mode desktop` makes the
  * program's, and there the page has a shell around it instead of a browser. The web's build carries none of this.
  */
 export const DESKTOP = import.meta.env.MODE === 'desktop';
+
+/** The live radio: not in the program, and not in Discord, which lets no station through (and there the friends talk). */
+export const RADIO = !DESKTOP && !IN_DISCORD;
 
 /** What the program lets the page do with its window (desktop/shell.js). */
 interface Shell { isFull(): Promise<boolean>; toggleFull(): void; quit(): void; onFull(tell: (on: boolean) => void): void }

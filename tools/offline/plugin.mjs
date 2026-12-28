@@ -23,7 +23,7 @@ export function writeWorker(out, left = new Set()) {
     if (!f.isFile()) continue;
     const at = path.join(f.parentPath, f.name), name = path.relative(out, at).replaceAll('\\', '/');
     // (the pictures only an install dialog or a shared link shows stay out too)
-    if (left.has(name) || /^(sw\.js|rider\.html|models\.html|share\.jpg|icons\/ride\.webp)$|\.(md|map|txt)$/.test(name)) continue;
+    if (left.has(name) || /^(sw\.js|rider\.html|models\.html|share\.jpg|icons\/ride\.webp)$|^discord\/|\.(md|map|txt)$/.test(name)) continue;
     files[name] = crypto.createHash('sha256').update(fs.readFileSync(at)).digest('base64');
   }
   const list = Object.fromEntries(Object.entries(files).sort(([a], [b]) => (a < b ? -1 : 1)));

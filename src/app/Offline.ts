@@ -1,3 +1,5 @@
+import { IN_DISCORD } from './Discord';
+
 /**
  * The game as an app on the device: kept by a service worker (tools/offline), so it starts and rides without a
  * connection, and put on the home screen where the browser offers it.
@@ -33,7 +35,7 @@ export function versionOf(text: string | null | undefined): { world: string; mad
 export const VERSION = versionOf(typeof document === 'undefined' ? '' : document.querySelector<HTMLMetaElement>('meta[name=version]')?.content);
 
 const workers = (): ServiceWorkerContainer | null => (typeof navigator !== 'undefined' && 'serviceWorker' in navigator ? navigator.serviceWorker : null);
-const mayKeep = (): boolean => workers() !== null && keeps(location.protocol, location.hostname, location.search, import.meta.env.PROD && import.meta.env.VITE_KEEP !== 'no');
+const mayKeep = (): boolean => workers() !== null && !IN_DISCORD && keeps(location.protocol, location.hostname, location.search, import.meta.env.PROD && import.meta.env.VITE_KEEP !== 'no');
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 /** Until a version is no longer in this state. */
 const past = (worker: ServiceWorker, state: ServiceWorkerState): Promise<void> => new Promise((done) => {
@@ -196,6 +198,7 @@ export class OfflineApp implements AppState {
   get online(): boolean { return navigator.onLine !== false; }
 
   get install(): AppState['install'] {
+    if (IN_DISCORD) return 'no';
     if (offered) return 'ask';
     const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     return apple && !this.asApp ? 'hand' : 'no';

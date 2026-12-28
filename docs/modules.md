@@ -34,6 +34,7 @@ Needs it another moment, add it to `src/app/Extras.ts` and its one call to `main
 | Mountain map in the menu | `src/app/MountainMap.ts` | |
 | Save code | `src/app/SaveDesk.ts` | |
 | The game as a Windows app: `DESKTOP`, full screen, Quit | `src/app/Desktop.ts` (window and packing: `desktop/`) | |
+| The game inside Discord: `IN_DISCORD`, the words it has with Discord, links | `src/app/Discord.ts` (its page: `tools/discord`; how it is set up: `docs/discord.md`) | |
 | Where the rider is and how the ride stands (s, l, view, look, over, …) | `src/app/Ride.ts`, one object: `ride.s`, `ride.view` | |
 | Avalanches: zones, slab, swim, rescue, rocks felt ahead | `src/app/Avalanches.ts` (the go/no-go on the summit: still main.ts) | |
 | What is built and solid: stations, towers, the old ropeway, the parked car | `src/app/Buildings.ts` (`buildings` in main.ts) | |

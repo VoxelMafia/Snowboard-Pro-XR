@@ -3,7 +3,7 @@ import { Headlamp } from './render/Headlamp';
 import { markStage, safeLevel, watchCanvas } from './core/ConsoleBoot';
 import { warmBehind, warmScene } from './render/WarmShaders';
 import * as THREE from 'three';
-import { DESKTOP } from './app/Desktop';
+import { RADIO } from './app/Desktop';
 import { Radio, stationAfter } from './audio/Radio';
 import { SoundSystem } from './audio/SoundSystem';
 import { EventBus } from './core/EventBus';
@@ -206,7 +206,7 @@ if (virtualDriverMode) sound.muted = true;
 sound.volume = settings.now.sound;
 // Synthwave radio: a live stream beside the game's own sound (off in tools). M mutes both.
 const radio = new Radio();
-const setRadio = (): void => { radio.volume = settings.now.music; radio.tune(settings.now.radio && !tooling && !DESKTOP, settings.now.station); };
+const setRadio = (): void => { radio.volume = settings.now.music; radio.tune(settings.now.radio && !tooling && RADIO, settings.now.station); };
 setRadio();
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
