@@ -1,6 +1,6 @@
 import { makeGroundGlow } from './render/BoardModel';
 import { Headlamp } from './render/Headlamp';
-import { markStage, orSayWhy, safeLevel, watchCanvas } from './core/ConsoleBoot';
+import { markStage, safeLevel, watchCanvas } from './core/ConsoleBoot';
 import { warmBehind, warmScene } from './render/WarmShaders';
 import * as THREE from 'three';
 import { DESKTOP } from './app/Desktop';
@@ -247,7 +247,7 @@ const scoreQuads = params.get('scorequads') === '1';
 // --- Renderer ---------------------------------------------------------------------------------
 /** A phone's graphics chip is a fraction of a headset's: no shadow pass, no edge smoothing, smaller snow-track map, lighter snowfall. */
 const phone = quality === PHONE;
-const renderer = orSayWhy(() => new THREE.WebGLRenderer({ antialias: safeLevel < 1 && !phone, powerPreference: 'high-performance', stencil: true })); // stencil: PowderPatch
+const renderer = new THREE.WebGLRenderer({ antialias: safeLevel < 1 && !phone, powerPreference: 'high-performance', stencil: true }); // stencil: PowderPatch
 renderer.setPixelRatio(Math.min(devicePixelRatio, quality.pixelRatioCap) * [1, 0.75, 0.75, 0.5][safeLevel]!);
 watchCanvas(renderer.domElement);
 markStage('making the renderer');
