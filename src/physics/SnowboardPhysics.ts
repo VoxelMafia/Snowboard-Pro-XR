@@ -298,7 +298,7 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   // Snappier still: edge to edge in about a fifth of a second for quick short turns.
   edgeRate: 10,
   edgeBite: 10 * DEG,
-  yawSlew: 24,
+  yawSlew: 18,
   // Powder that planes: fast on the open face, and its banks hold a carve like a surfed wave.
   powderDrag: 0.01,
   powderGrip: 1.3,
@@ -328,7 +328,14 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   carveAssist: 0.3,
   // The board rolls over like a rider leaning in: it eases onto the edge and settles there
   // (in about a third of a second; at 11 it took 0.4 s and a correction always came late).
-  edgeEase: 18,
+  edgeEase: 20,
+  // Strong turns (Darius 2026-12-27: "turning more direct, more responsive, more powerful, faster, stronger turns").
+  // Racers and hard carvers stand about 3 g; the board held under 2, so at 70 km/h a turn took over a second to come round.
+  // 3 g and all of it at once was "too less fluent and too strong too nervous"; about 2.4 g that builds up through the
+  // turn: "turns are good now" (12-28).
+  carveForce: 0.35,
+  carveBuild: 3.5,
+  bodyLean: 11,
   // Left alone the nose comes back onto the line of travel, so a turn never ends in a sideways scrub.
   noseFollow: 7,
   // Legs' reach (m): snow that falls away faster than a free fall from the board's line, by more than
@@ -345,20 +352,15 @@ export const ARCADE_PHYSICS: PhysicsConfig = {
   rush: 0.35,
 };
 
-/**
- * Strong turns (Darius 2026-12-27: "turning more direct, more responsive, more powerful, faster, stronger turns"; ?turns=1).
- * Racers and hard carvers stand about 3 g; the board held under 2, so at 70 km/h a turn took over a second to come round.
- * His word on the first version, at 3 g and all of it at once: "little bit too less fluent and too strong too nervous".
- * So it is about 2.4 g now, and builds up through the turn instead of being there from the start.
- */
-export const STRONG_TURNS: PhysicsConfig = {
+/** The turns as they were until 2026-12-28 (?turns=0): lighter, wider and a little later. */
+export const OLD_TURNS: PhysicsConfig = {
   ...ARCADE_PHYSICS,
-  carveForce: 0.35,
-  carveBuild: 3.5,
-  bodyLean: 11,
+  carveForce: DEFAULT_PHYSICS.carveForce,
+  carveBuild: DEFAULT_PHYSICS.carveBuild,
+  bodyLean: DEFAULT_PHYSICS.bodyLean,
   edgeRate: 10,
-  edgeEase: 20,
-  yawSlew: 18,
+  edgeEase: 18,
+  yawSlew: 24,
 };
 
 /** Physical carve radius for an edge angle: R = R_sc * cos(theta). Monotonically decreasing on (0, 90 deg). */

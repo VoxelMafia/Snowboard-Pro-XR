@@ -4,15 +4,16 @@ import { EventBus } from '../src/core/EventBus';
 import { DesktopController } from '../src/input/DesktopController';
 import type { PadLike } from '../src/input/GamepadInput';
 import { createInput } from '../src/physics/Biomechanics';
-import { ARCADE_PHYSICS, SnowboardPhysics, STRONG_TURNS } from '../src/physics/SnowboardPhysics';
+import { ARCADE_PHYSICS, OLD_TURNS, SnowboardPhysics } from '../src/physics/SnowboardPhysics';
 import { BodyInput } from '../src/vr/BodyInput';
 import { Comfort } from '../src/vr/Comfort';
 import { wrapAngle, yawOf } from '../src/vr/Stance';
 import { InclinedPlane } from './helpers';
 
-// Darius 2026-12-27: "turning more direct, more responsive, more powerful, faster, stronger turns" (?turns=1).
+// Darius 2026-12-27: "turning more direct, more responsive, more powerful, faster, stronger turns", and on 12-28 "turns are good now":
+// they are the normal turns, and ?turns=0 brings the old ones back.
 // The first version came round in 0.6 of the time at 3 g, and was "little bit too less fluent and too strong too nervous".
-// So these hold it between the two: clearly quicker than the normal turns, and not much more restless.
+// So these hold it between the two: clearly quicker than the old turns, and not much more restless.
 const DT = 1 / 120, DEG = Math.PI / 180;
 type Hands = 'pad' | 'keys';
 const SPEEDS = [8, 14, 20, 26];
@@ -25,7 +26,7 @@ function rig(strong: boolean, hands: Hands, speed: number, surface: 'powder' | '
   ctl.strongTurns = strong;
   const bus = new EventBus(), bails: string[] = [];
   bus.on('bail', (e) => bails.push(e.reason));
-  const physics = new SnowboardPhysics(new InclinedPlane(25, surface), strong ? STRONG_TURNS : ARCADE_PHYSICS, bus), input = createInput();
+  const physics = new SnowboardPhysics(new InclinedPlane(25, surface), strong ? ARCADE_PHYSICS : OLD_TURNS, bus), input = createInput();
   ctl.pad.ride = physics;
   physics.reset(0, 0, 0, -1, speed);
   const steer = (x: number): void => {
@@ -55,7 +56,7 @@ function comeRound(strong: boolean, hands: Hands, speed: number, deg: number, su
 
 /** The headset: the rider looks `look` rad to the right of the line (+), the room follows the ride as in the game. */
 function vr(strong: boolean, look: (t: number, right: number) => number, seconds: number, speed = 16) {
-  const physics = new SnowboardPhysics(new InclinedPlane(20, 'powder'), strong ? STRONG_TURNS : ARCADE_PHYSICS), input = createInput(), toe = new Vector3();
+  const physics = new SnowboardPhysics(new InclinedPlane(20, 'powder'), strong ? ARCADE_PHYSICS : OLD_TURNS), input = createInput(), toe = new Vector3();
   physics.reset(0, 0, 0, -1, speed);
   const body = new BodyInput(), comfort = new Comfort();
   body.strong = strong;
@@ -94,7 +95,7 @@ describe('strong turns', () => {
     }
   });
 
-  it('answer sooner: the line has bent 10 degrees before it does in a normal turn', () => {
+  it('answer sooner: the line has bent 10 degrees before it does in an old turn', () => {
     for (const hands of ['pad', 'keys'] as const) for (const v of SPEEDS) expect(comeRound(true, hands, v, 10).t / comeRound(false, hands, v, 10).t).toBeLessThan(0.95);
   });
 

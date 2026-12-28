@@ -109,10 +109,10 @@ export class BodyInput implements InputSource {
    */
   throws = false;
   /**
-   * Strong turns (STRONG_TURNS in the physics): the look and the lean reach the edge quicker. How far to look for a full
+   * Strong turns, the normal ones (off: OLD_TURNS in the physics, ?turns=0): the look and the lean reach the edge quicker. How far to look for a full
    * turn stays the rider's own setting, and the calm ride stays calm.
    */
-  strong = false;
+  strong = true;
   /** The shoulders' swing of the last moment, rad, + = left (without hands the head's), and the hardest since take-off. */
   private swing = 0;
   private revTime = 0;

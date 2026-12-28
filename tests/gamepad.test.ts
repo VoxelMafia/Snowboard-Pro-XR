@@ -203,8 +203,8 @@ describe('xbox pad', () => {
     expect(third.rate / mid.rate).toBeLessThan(0.6);
     expect(mid.rate / full.rate).toBeGreaterThan(0.4);
     expect(full.t90).toBeLessThan(0.36);
-    // No sharper at the rim than it was.
-    expect(full.rate).toBeLessThan(60 * DEG);
+    // The rim is a strong turn (75 deg/s since 2026-12-28, 55 before), not a spin on the spot.
+    expect(full.rate).toBeLessThan(85 * DEG);
   });
 
   it('a straight air stays straight: steering through the take-off does not twist or flip the board', () => {

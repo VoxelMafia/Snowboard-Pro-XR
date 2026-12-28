@@ -18,7 +18,7 @@ import { TouchControls, wantsTouch } from './input/TouchControls';
 import { VirtualTestDriver } from './input/VirtualTestDriver';
 import type { InputSource } from './input/InputSource';
 import { createInput } from './physics/Biomechanics';
-import { ARCADE_PHYSICS, SnowboardPhysics, STRONG_TURNS } from './physics/SnowboardPhysics';
+import { ARCADE_PHYSICS, OLD_TURNS, SnowboardPhysics } from './physics/SnowboardPhysics';
 import { shadeContact } from './render/ContactShade';
 import { Environment, PALETTE, SKY_LOOK, SUN_DIR } from './render/Environment';
 import { DayCycle } from './living/DayCycle';
@@ -167,8 +167,8 @@ const settings = new Settings(browserStore());
 const autoPop = new AutoPop();
 /** Spins and flips are wound up in the crouch and thrown from the take-off (?throw=0: driven in the air, as before). */
 const throws = params.get('throw') !== '0', setupCarve = new SetupCarve();
-/** ?turns=1: strong turns, on trial (Darius compares them with today's): quicker onto the edge, tighter and harder at speed. */
-const strongTurns = params.get('turns') === '1';
+/** Strong turns: quicker onto the edge, tighter and harder at speed (?turns=0: as they were before). */
+const strongTurns = params.get('turns') !== '0';
 autoPop.cleanAir = !autopilotMode && !virtualDriverMode;
 /** Where the rider is and how the ride stands: all that the parts of the game share about it. */
 const ride = new Ride();
@@ -216,7 +216,7 @@ addEventListener('keydown', (e) => {
 });
 /** The snow, with the lift terminals' decks to ride on laid over it (sources set once the lifts exist). */
 const rideGround = new DeckGround(terrain);
-const physics = new SnowboardPhysics(rideGround, strongTurns ? STRONG_TURNS : ARCADE_PHYSICS, bus, features, features);
+const physics = new SnowboardPhysics(rideGround, strongTurns ? ARCADE_PHYSICS : OLD_TURNS, bus, features, features);
 const rockWalls = rideGround.rock = physics.ragdoll.rock = new RockWalls(features, spline, (s, l) => terrain.heightLocal(s, l));
 const buildings = makeBuildings({ rideGround, terrain, features, physics, bus });
 const input = createInput();
