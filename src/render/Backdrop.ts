@@ -549,7 +549,6 @@ export function planBackdrop(seed: number, segments: number, colors: BackdropCol
   });
   const m = new THREE.Mesh(new THREE.BufferGeometry(), mat);
   m.frustumCulled = false;
-  inFarDepths(m);
   m.renderOrder = -5;
   const { uSunDir, uSunCol, uSkyCol, uHaze, uVeil } = mat.uniforms as Record<string, THREE.IUniform>;
   return {
@@ -557,6 +556,7 @@ export function planBackdrop(seed: number, segments: number, colors: BackdropCol
     raise(): void {
       m.geometry = rangeOf(seed, segments, colors.sunDir);
       drawInView(m);
+      inFarDepths(m); // (after it: it wraps what drawInView sets)
       m.add(crestSnow(crests(m.geometry.getAttribute('position').array as Float32Array, detail ? 24 : 8, detail ? 0.15 : 0.4), R0, { uSunDir: uSunDir!, uSunCol: uSunCol!, uSkyCol: uSkyCol!, uHaze: uHaze!, uVeil: uVeil!, uTime: colors.time ?? { value: 0 } }));
     },
   };

@@ -1,5 +1,7 @@
 // The picture test of the loop: the same places every round, old build and new build, on one sheet.
-// node tools/loop/look.mjs <outDir> <dist> [<dist2>] [--only=a,b] [--size=1600x900] [--giant=1]
+// node tools/loop/look.mjs <outDir> <dist> [<dist2>] [--only=a,b] [--size=1600x900] [--giant=1] [--live=12]
+// --live: the picture is the first one so many real seconds after the game shows, instead of `wait` seconds of play (without a
+// graphics card a picture takes seconds, and the game never gets that far).
 import fs from 'node:fs'; import path from 'node:path'; import { serve, launch } from './browser.mjs';
 import { GIANT, SCENES } from './scenes.mjs';
 
@@ -17,7 +19,7 @@ for (const s of scenes) {
     p.on('pageerror', (e) => console.log(s.name, 'PAGEERR', e.message));
     // The same ride in both builds: every frame is 1/60 s whatever the machine does, and chance is seeded.
     // The picture is the frame `wait` seconds after the game is up; there the game stands still.
-    await p.addInitScript(([stop, air]) => {
+    await p.addInitScript(([stop, air, live]) => {
       const raf = window.requestAnimationFrame.bind(window), real = performance.now.bind(performance);
       let now = 0, last = -1, seed = 7, up = 0; window.__still = false;
       performance.now = () => now || real();
@@ -36,13 +38,13 @@ for (const s of scenes) {
       };
       window.requestAnimationFrame = (cb) => raf((t) => {
         if (window.__still) { window.requestAnimationFrame(cb); return; }
-        if (t !== last) { last = t; if (air && window.__game) fly(); now = (now || real()) + 1000 / 60; if (window.__game && ++up >= stop * 60 && !window.__run) window.__still = true; }
+        if (t !== last) { last = t; if (air && window.__game) fly(); now = (now || real()) + 1000 / 60; if (live ? performance.getEntriesByName('start: live').length && (window.__since ??= real()) + live * 1000 < real() : window.__game && ++up >= stop * 60) if (!window.__run) window.__still = true; }
         cb(now);
       });
-    }, [s.wait, s.air ?? null]);
+    }, [s.wait, s.air ?? null, Number(flags.live ?? 0)]);
     await p.goto(`http://localhost:${srv.address().port}/?dream=0&menu=0&score=0&${s.query}`);
     await p.waitForFunction(() => window.__game, null, { timeout: 60000 }).catch(() => {});
-    await p.waitForFunction(() => window.__still, null, { timeout: 120000 }).catch(() => console.log(s.name, 'never stood still'));
+    await p.waitForFunction(() => window.__still, null, { timeout: 240000 }).catch(() => console.log(s.name, 'never stood still'));
     await p.waitForTimeout(300);
     const f = path.join(out, `${s.name}-${i}.jpg`);
     await p.screenshot({ path: f, type: 'jpeg', quality: 92 });
