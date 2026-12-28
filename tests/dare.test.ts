@@ -198,7 +198,7 @@ describe('the rival on the mountain', () => {
     const d = heard(link(RACE, ridden(RACE, 1e6 - 70000).run)), t = trackNo(RACE)!;
     const g = new GhostRiders(spline, { sample: (_x, _z, out) => { out.height = -1e4; return out; } });
     for (const speed of [4, 40]) {
-      g.show([d.run, d.run], t.start, t.centre, 'Alba');
+      g.show([], t.start, t.centre, [{ run: d.run, name: 'Alba', strict: true }]);
       const o = new THREE.Vector3();
       for (let i = 1; i <= 60 * 30; i++) g.update(1 / 60, 1 / 60, t.start + (speed * i) / 60, o, true, true);
       let s = t.start; while (timeAt(d.run, s) < 30) s += 1;

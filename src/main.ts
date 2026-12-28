@@ -130,6 +130,8 @@ import { makeFlying } from './app/Flying';
 import type { Game } from './app/Game';
 import { makeHeliMenu } from './app/HeliMenu';
 import { behindGap, GapWatch } from './campaign/DeepGaps';
+import { MedalGhosts } from './campaign/MedalGhosts';
+import type { Track } from './campaign/TrackBuilder';
 import { campaignWorld } from './campaign/CampaignPlacer';
 import { meetAddress, trialsFrom } from './dream/Trials';
 import { StartHint } from './campaign/StartHint';
@@ -296,7 +298,7 @@ bindTrailMap(trailMap);
 // The best runs from each start, kept as ghosts and as a track in the snow (app/RunsKept).
 const runs = makeRunsKept({
   params, seed, quality, spline, terrain, features, roads: carSave.roads, scene, camera, trailMap, physics, ride, shape: world.shape, toolRides: autopilotMode || virtualDriverMode,
-  tricks: () => tricks, campaign: () => campaign, dares: () => dares, rivalry: () => rivalry, living: () => living, rememberRide: () => rememberRide,
+  tricks: () => tricks, campaign: () => campaign, dares: () => dares, rivalry: () => rivalry, medalGhosts: () => medalGhosts, living: () => living, rememberRide: () => rememberRide,
   onBoard: () => !(foot.active || heliRide.active || liftRide.active || driving() || saver.on),
 });
 const { bestRun, bestTrack, ghosts, keep: keepBest } = runs;
@@ -527,8 +529,12 @@ const tracks = makeCampaignRide({
 });
 const { campaign, scoreBook, lineOfDay, games, goingTo, bigWords, again: rideAgain, rideFrom } = tracks;
 // "Beat my run": the best run on a track as a link, and the one this page was opened with (app/Dares).
-const dares = new Dares(campaign, bestRun, { y: (s) => spline.y(s), over: (t, s, l) => features.over(t, s, l) }, () => room.name, builtAt(),
+const trackGround = { y: (s: number): number => spline.y(s), over: (t: Track, s: number, l: number): number => features.over(t, s, l) };
+const dares = new Dares(campaign, bestRun, trackGround, () => room.name, builtAt(),
   { seed, faces: world.shape !== null, print: runs.openPrint, go: tracks.startAt }, runs.lastRun);
+// A ghost for every medal of a track, riding the way that earns it.
+const medalGhosts = new MedalGhosts(trackGround);
+void medalGhosts.load().then(runs.medalsHere);
 // Whoever stops, wherever that is, can send the ride before to a friend; and a friend's ride is there to be beaten.
 const rivalry = new Rivalry(runs.lastRun, { say: bigWords, bank: () => { tricks.bank(); runs.lastRun.count(tricks.score); }, result: (card) => results.rival(card) });
 const stopLine = new StopLine(dares, keepBest, !!touch);

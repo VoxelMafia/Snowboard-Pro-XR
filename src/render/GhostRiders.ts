@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { STEP, TOP, smoothAt, turn, type RunLine } from '../progress/BestRun';
 import { NameTags } from './NameTags';
-import { CrewCut, GRAB_POSES, POSE_COUNT, Puppet, bakeCrew, crewSitter, blendPoses, wrapForSpin, crewUniforms, drawOutfits, poseIndex, type CrewUniforms } from './CrewModel';
+import { CrewCut, GRAB_POSES, POSE_COUNT, Puppet, bakeCrew, crewSitter, blendPoses, wrapForSpin, crewUniforms, dressInMetal, drawOutfits, poseIndex, type CrewUniforms } from './CrewModel';
 import type { RiderTracks } from './RiderTracks';
 import type { GroundSample } from '../terrain/Ground';
 
@@ -54,6 +54,12 @@ const ENTRY = Array.from({ length: GHOSTS }, (_, k) => k < 3
  */
 const BAND = Array.from({ length: GHOSTS }, (_, k) => ({ lo: 6 + 3 * k, hi: 50 + 9 * k }));
 const WAIT_REACH = 80;
+/** Someone else's run riding along, under its name: a friend's, or one of the medals' (`metal`: 1 bronze, 2 silver, 3 gold). `strict`: in its real time, whoever is ahead. */
+export interface Guest { readonly run: RunLine; readonly name: string; readonly strict: boolean; readonly metal?: 1 | 2 | 3 }
+/** At most so many at once; and how much nearer than they are they count when bodies are given out. */
+const GUESTS = 3, DEAR = 0.4;
+/** The rider's own best among guests. */
+const OWN = 'Your best';
 /** Seconds over which a ghost rides from its waiting place onto its line. */
 const JOIN = 4;
 /** Standing across the hill, toes down it. */
@@ -120,11 +126,12 @@ export class GhostRiders {
   private readonly spin = new Float32Array(GHOSTS);
   private readonly back = new THREE.Vector3();
 
-  /** A rival rides alone (show's `rival`): its own run in its own time, whoever is ahead, under its name. */
-  private racing = false;
-  /** One friend's ride goes along, under its name. */
-  private named = false;
-  private readonly tag = new NameTags(1);
+  /** Who rides in strict time, which name each one has over its head (-1 none), who is a guest, and the place each one takes at the start and down the hill. */
+  private readonly strict = new Uint8Array(GHOSTS);
+  private readonly named = new Int8Array(GHOSTS).fill(-1);
+  private readonly guest = new Uint8Array(GHOSTS);
+  private readonly seat = new Uint8Array(GHOSTS);
+  private readonly tag = new NameTags(GUESTS + 1);
 
   /** Seconds since the rider dropped in, and since the ghosts took their places. */
   private ride = 0;
@@ -173,24 +180,26 @@ export class GhostRiders {
     this.puppet = new Puppet(sitter);
   }
 
-  /**
-   * A new drop at (s, l): these runs (best first) wait there and ride along. `rival`: only the first one does, under this name;
-   * `strict`: as a race against it, in its real time (else it waits for the rider like any other).
-   */
-  show(runs: readonly RunLine[], s: number, l: number, rival = '', strict = true): void {
-    this.named = rival !== '';
-    this.racing = this.named && strict;
-    if (this.named) { runs = runs.slice(0, 1); this.tag.write(0, rival); }
+  /** A new drop at (s, l): these runs (best first) wait there and ride along, and after them the guests. */
+  show(runs: readonly RunLine[], s: number, l: number, guests: readonly Guest[] = []): void {
+    const come = Math.min(GUESTS, guests.length), own = Math.min(runs.length, GHOSTS - come);
     this.tag.n = 0;
     this.tag.flush();
     drawOutfits(this.wardrobe);
+    if (come > 0 && own > 0) this.tag.write(GUESTS, OWN);
     this.ride = 0;
     this.idle = 0;
     this.startS = s;
     this.startL = l;
     for (let k = 0; k < GHOSTS; k++) {
-      const r = runs[k];
+      const g = k >= own && k < own + come ? guests[k - own]! : null, r = g ? g.run : k < own ? runs[k] : null;
       this.runs[k] = r?.timed ? r : null;
+      this.guest[k] = g ? 1 : 0;
+      this.strict[k] = g?.strict ? 1 : 0;
+      this.named[k] = g ? k - own : k === 0 && come > 0 ? GUESTS : -1;
+      // The rider's best and the guests right beside the rider, the others after them.
+      this.seat[k] = g ? k - own + Math.min(1, own) : k === 0 || k >= own ? k : k + come;
+      if (g) { this.tag.write(k - own, g.name); if (g.metal) dressInMetal(this.wardrobe, k, g.metal); }
       this.clock[k] = 0;
       this.point[k] = 0;
       this.frac[k] = 0;
@@ -210,6 +219,9 @@ export class GhostRiders {
     const r = this.runs[k];
     return r ? r.s0 + this.point[k]! * STEP : NaN;
   }
+
+  /** They still stand at the start: the rider has not dropped in. */
+  get waiting(): boolean { return this.ride === 0; }
 
   /** How solidly ghost k is drawn now, 0..1. */
   shown(k: number): number { return this.fade[k]!; }
@@ -245,7 +257,7 @@ export class GhostRiders {
       // Roughly where it is: enough to tell how near, and whether it can be seen.
       const j = Math.min(1, Math.max(0, (this.ride - this.waits(k)) / JOIN)), away = 1 - j * j * (3 - 2 * j);
       const s = run.s0 + (i + f) * STEP, o = k * 3;
-      this.spline.toWorldXZ(s + away * (this.startS + WAIT[k]![0] - run.s0), smoothAt(run.l, n, i, f) + away * (this.startL + WAIT[k]![1] - run.l[0]!), this.xz);
+      this.spline.toWorldXZ(s + away * (this.startS + WAIT[this.seat[k]!]![0] - run.s0), smoothAt(run.l, n, i, f) + away * (this.startL + WAIT[this.seat[k]!]![1] - run.l[0]!), this.xz);
       const x = this.wpos[o] = this.xz[0]!, z = this.wpos[o + 2] = this.xz[1]!;
       let y = this.spline.y(s) + run.y[i]! + (run.y[i + 1]! - run.y[i]!) * f;
       // Still at (or riding over from) its waiting place: standing on the snow there, not at its line's height.
@@ -255,7 +267,7 @@ export class GhostRiders {
       const ahead = lx === 0 && lz === 0 ? 1 : (dx * lx + dz * lz) / Math.max(1e-3, Math.hypot(dx, dz));
       const stay = this.drawn[k] === 1;
       if (d > (stay ? STAY.sight : SIGHT) || (d > (stay ? STAY.close : CLOSE) && ahead < (stay ? STAY.view : VIEW_COS)) || !this.clear[k]) continue;
-      this.near2[k] = d * (stay ? KEEP : 1);
+      this.near2[k] = d * (stay ? KEEP : 1) * (this.guest[k] ? DEAR : 1);
     }
     if (this.view) this.lookAround(ex, ey, ez);
     this.pick(frame);
@@ -269,7 +281,7 @@ export class GhostRiders {
       if (!cut.dressed || cut.n >= cut.max) { this.fade[k] = 0; this.drawn[k] = 0; continue; }
       const fresh = this.fade[k]! < 0.05;
       this.place(k, this.runs[k]!, this.point[k]!, this.frac[k]!, frame, this.ride - this.waits(k));
-      if (this.named) this.tag.add(0, this.pos.x, this.pos.y + 2.05, this.pos.z, this.fade[k]!);
+      if (this.named[k]! >= 0) this.tag.add(this.named[k]!, this.pos.x, this.pos.y + 2.05, this.pos.z, this.fade[k]!);
       const at = cut.add(this.m, this.fade[k]!, this.outfit[k]!);
       blendPoses(this.share, k, this.want, fresh ? 1 : Math.min(1, frame * 8), cut.pose, cut.weight, at);
       if (this.cuts && this.fade[k]! > 0.5) this.tracks?.ride(k, this.pos.x, this.pos.z, this.fwd.x, this.fwd.z, this.edge, this.pos.y);
@@ -283,19 +295,19 @@ export class GhostRiders {
     this.tag.flush();
   }
 
-  /** Seconds after the rider ghost k drops in: a rival goes with them. */
-  private waits(k: number): number { return this.racing ? 0 : ENTRY[k]!.wait; }
+  /** Seconds after the rider ghost k drops in: whoever rides in strict time goes with them. */
+  private waits(k: number): number { return this.strict[k] ? 0 : ENTRY[this.seat[k]!]!.wait; }
 
   /** Ghost k's own clock on: its own time near the rider, waiting when far ahead, hurrying when behind. */
   private advance(k: number, run: RunLine, dt: number, riderS: number): void {
-    const { t, n } = run, band = BAND[k]!;
+    const { t, n } = run, band = BAND[this.seat[k]!]!;
     let i = this.point[k]!;
     const lead = run.s0 + i * STEP - riderS;
-    const rate = this.racing ? 1 : lead > band.hi ? Math.max(0, 1 - (lead - band.hi) / WAIT_REACH) : lead < band.lo ? Math.min(2.5, 1 + (band.lo - lead) / 30) : 1;
+    const rate = this.strict[k] ? 1 : lead > band.hi ? Math.max(0, 1 - (lead - band.hi) / WAIT_REACH) : lead < band.lo ? Math.min(2.5, 1 + (band.lo - lead) / 30) : 1;
     const riding = this.ride - this.waits(k);
     let T = this.clock[k]! + (riding > 0 ? Math.min(dt, riding) * rate : 0);
     // Left behind and out of sight (a faster rider): pick the line up again down the hill ahead, where it can be seen coming into view.
-    if (!this.racing && lead < (this.drawn[k] ? -150 : -40)) {
+    if (!this.strict[k] && lead < (this.drawn[k] ? -150 : -40)) {
       i = Math.min(n - 2, Math.max(0, Math.floor((riderS + band.lo + 30 - run.s0) / STEP)));
       T = t[i]!;
       this.fade[k] = 0;
@@ -371,8 +383,8 @@ export class GhostRiders {
     let s = r.s0 + (i + f) * STEP, l = smoothAt(r.l, n, i, f);
     // On and off a rail the height steps: straight between the points, no curve to dip into the rail.
     const lineY = this.spline.y(s) + (railing ? mixAt(r.y) : smoothAt(r.y, n, i, f));
-    s += away * (this.startS + WAIT[k]![0] - r.s0);
-    l += away * (this.startL + WAIT[k]![1] - r.l[0]!);
+    s += away * (this.startS + WAIT[this.seat[k]!]![0] - r.s0);
+    l += away * (this.startL + WAIT[this.seat[k]!]![1] - r.l[0]!);
     this.spline.toWorldXZ(s, l, xz);
     pos.set(xz[0]!, lineY, xz[1]!);
     if (away > 0) {
@@ -417,7 +429,7 @@ export class GhostRiders {
     up.set(this.ups[e]!, this.ups[e + 1]!, this.ups[e + 2]!).normalize();
     let yaw = mixAt(r.yaw), edge = mixAt(r.edge);
     const pose = this.want.fill(0);
-    const en = ENTRY[k]!, h = riding / en.hop;
+    const en = ENTRY[this.seat[k]!]!, h = riding / en.hop;
     let spun = false;
     if (h < 1) {
       if (h < 0) {

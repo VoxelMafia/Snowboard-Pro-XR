@@ -57,6 +57,19 @@ of `with tricks`. Time medals: gold just under the fastest of the seven, silver 
 
 `npx vitest run tests/campaign.test.ts -t <id>` is the check every track has to pass.
 
+### The medals' ghosts
+
+Bronze, silver and gold ride along on every track, each a ride that just earns its medal (`src/campaign/medalRuns.ts`).
+Once a track's snow, features, tunnels or medals have changed its old ghosts stay away and `tests/medal-runs.test.ts` fails. Then
+
+```
+node tools/campaign/medals.mjs
+```
+
+rides those tracks anew (about a minute each) and writes the file. A person's ride is better still: ride the track, take the link of
+"Challenge a friend", and `node tools/campaign/medals.mjs use <id> gold "<link>"` puts it in place of that medal's ghost.
+No ride for gold has been found yet on `avalanche-race` (best 53.8 s) and `corkscrew` (best 12,119 points): no gold ghost there.
+
 Pictures (build first with `npx vite build --base=./ --outDir <dist> --emptyOutDir`):
 
 ```
