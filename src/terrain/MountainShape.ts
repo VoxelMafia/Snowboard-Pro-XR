@@ -293,9 +293,9 @@ export class MountainShape {
   }
 
   /** How far (s, l) is from the middle of the nearest way out of a hollow, metres; Infinity where none is near. */
-  wayOff(s: number, l: number): number {
+  wayOff(s: number, l: number, laying = false): number {
     const i = this.faceOf(l), u = l - this.faces[i]!.centre;
-    return i === 0 || this.seed !== WAYS_SEED || Math.abs(u) < LINES ? Infinity : (this.ways[i] ??= new WaysOut(i)).off(s, u);
+    return i === 0 || this.seed !== WAYS_SEED || Math.abs(u) < LINES ? Infinity : (this.ways[i] ??= new WaysOut(i)).off(s, u, laying);
   }
 
   /** Does the mountain add nothing at (s, l) to the plain slope's own shape? (On today's face, round the line down its middle.) */
