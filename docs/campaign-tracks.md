@@ -68,7 +68,8 @@ node tools/campaign/medals.mjs
 
 rides those tracks anew (about a minute each) and writes the file. A person's ride is better still: ride the track, take the link of
 "Challenge a friend", and `node tools/campaign/medals.mjs use <id> gold "<link>"` puts it in place of that medal's ghost.
-No ride for gold has been found yet on `avalanche-race` (best 53.8 s) and `corkscrew` (best 12,119 points): no gold ghost there.
+Where no ride is fast enough for a time gold, the rider practises: small shifts of the line every 50 m, kept when they were faster
+(`avalanche-race` took about 1,600 rides, up to 15 minutes; its gold is far below the 56.3 s of the plain test ride).
 
 Pictures (build first with `npx vite build --base=./ --outDir <dist> --emptyOutDir`):
 

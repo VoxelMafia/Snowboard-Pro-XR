@@ -6,13 +6,13 @@ import { timed } from '../src/campaign/ScoreBook';
 import type { TrackDef } from '../src/campaign/TrackBuilder';
 import { medalFor } from '../src/campaign/TrackRun';
 import { trackNo, TRACKS } from '../src/campaign/Tracks';
-import { dice, MedalHill, type Manner, type MedalRide } from './medalRider';
+import { BEND, dice, MedalHill, type Manner, type MedalRide } from './medalRider';
 
 const env = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env;
 const NAMES = ['Bronze', 'Silver', 'Gold'];
 
 /** From where to where each kind of rider goes, in every trait. */
-type Kind = Record<Exclude<keyof Manner, 'seed' | 'bold'>, readonly [number, number]>;
+type Kind = Record<Exclude<keyof Manner, 'seed' | 'bold' | 'bends'>, readonly [number, number]>;
 const KINDS: readonly Kind[] = [
   // Late into the turns, wide carves, checks its speed, now and then a grab.
   { look: [4, 9], carve: [2.6, 4.6], wave: [52, 72], pace: [-21, -8], spin: [1, 2], spins: [0.05, 0.6], grabs: [0.1, 0.6], wall: [28, 38] },
@@ -21,8 +21,6 @@ const KINDS: readonly Kind[] = [
   // Sees the whole turn, stays low, spins whatever is big enough.
   { look: [18, 30], carve: [1, 2.2], wave: [42, 58], pace: [0.3, 1], spin: [2, 6], spins: [0.65, 1.05], grabs: [0.85, 1.05], wall: [42, 54] },
 ];
-/** Medals nobody has ridden yet, neither these riders in 350 tries nor the tracks' own test riders: no ghost there. */
-const NOT_RIDDEN: Record<string, number> = { 'avalanche-race': 2, corkscrew: 2 };
 /** The bold way on a track that has two. */
 const BOLD: Record<string, Manner['bold']> = { 'canyon-race': { from: 745, to: 995, l: -20 } };
 
@@ -63,6 +61,20 @@ it.skipIf(!ids)('rides for the medals', () => {
         if (r.falls || !(r.time > 0)) fell++;
         if (x < miss) { miss = x; best = r; how = way; }
       }
+      // Gold against the clock and not there yet: practice. The line is shifted a little here or there, and what was faster is kept.
+      if (m === 2 && timed(t.def) && how && miss >= 1) {
+        const roll = dice(4000), n = Math.ceil((t.finish - t.start) / BEND) + 1;
+        let mine: Manner = { ...(how as Manner), pace: 1, carve: 0.3 };
+        for (let k = 0, step = 3; k < 12 * most && miss > 0.4; k++, step = Math.max(1.2, step * 0.995)) {
+          const bends = Array.from({ length: n }, (_, x) => mine.bends?.[x] ?? 0), at = Math.floor(roll() * n), by = (roll() - 0.5) * 2 * step;
+          bends[at]! += by;
+          if (roll() < 0.5 && at + 1 < n) bends[at + 1]! += by * roll();
+          const way: Manner = { ...mine, look: mine.look + (roll() < 0.15 ? (roll() - 0.5) * 3 : 0), bends }, r = hill.ride(way), x = off(t.def, r, m);
+          tries++;
+          if (r.falls || !(r.time > 0)) fell++;
+          if (x < miss) { miss = x; best = r; how = mine = way; }
+        }
+      }
       if (best?.run && miss < 1) {
         const run = { ...best.run, score: timed(t.def) ? 1e6 - Math.round(best.time * 1000) : best.points };
         links.push(writeDare(t, run, NAMES[m]!, hill.ground).slice(6));
@@ -79,7 +91,6 @@ describe('a ghost for every medal', () => {
   it.skipIf(!ground).each(TRACKS.map((d) => d.id))('%s: three that fit the track as it is now and earn their medals (else: node tools/campaign/medals.mjs)', (id) => {
     const t = trackNo(TRACKS.findIndex((d) => d.id === id))!;
     for (const [m, link] of (MEDAL_RUNS[id] ?? ['', '', '']).entries()) {
-      if (!link && NOT_RIDDEN[id] === m) continue;
       const heard = readDare(`#beat=${link}`, ground!);
       expect(heard.kind, NAMES[m]).toBe('dare');
       if (heard.kind !== 'dare') return;
