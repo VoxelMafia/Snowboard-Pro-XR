@@ -226,6 +226,18 @@ describe("the canyon's rock", () => {
     expect(left).toEqual([]);
   }, 60000);
 
+  it('is there as soon as its thread has laid it out, also for whoever waits where they are', () => {
+    let ready = false;
+    const late = Object.create(fp, { sectionReady: { value: (k: number, b: number): boolean => ready && fp.sectionReady(k, b) } }) as typeof fp, wall = fp.iceWalls(8, MID)[0]!, { s, l } = wall.blocks[wall.blocks.length >> 1]!, rock = new RockWalls(late, w.spline, H);
+    w.spline.toWorldXZ(s, l, p);
+    const met = (): number => rock.meet(p[0]!, H(s, l), p[1]!, 0.02);
+    for (let i = 0; i < 100; i++) rock.look(p[0]!, p[1]!, s);
+    expect(met()).toBe(0);
+    ready = true;
+    for (let i = 0; i < 60; i++) rock.look(p[0]!, p[1]!, s);
+    expect(met()).toBeGreaterThan(0);
+  });
+
   it('lets whoever falls off the top of it fall beside it, not down inside its edge', () => {
     const floor = new DeckGround(w.ground), ph = new SnowboardPhysics(floor, ARCADE_PHYSICS, new EventBus(), fp, fp), st = ph.state, input = createInput(), rock = floor.rock = ph.ragdoll.rock = newRock(), to = new Vector3();
     const g = { height: 0, normal: new Vector3(0, 1, 0), surface: 'powder' as const, depth: 0, probeY: 1e6 };
