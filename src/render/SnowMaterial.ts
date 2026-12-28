@@ -482,7 +482,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
         #endif
         ${under && !under.deep ? 'if (underFiner(vSnowSL, uDrawnPixel) || inHall(vSnowSL, 0.0)) discard;' : ''}
         float snowRelief = 0.0; // fine surface height in metres, lit in the normal stage
-        float rockAmt = 0.0;
+        float rockAmt = 0.0, rockShare = 0.0; // (rockShare: how much of the light that comes off this pixel comes off its rock. Black rock gives little: half rock, half snow is nearly all snow)
         float rockCrag = 0.5;
         float rockStrata = 0.5;
         float rockCrevice = 0.0;
@@ -644,6 +644,7 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           }
           diffuseColor.rgb = mix(diffuseColor.rgb, granite * 0.92, screeAmt * 0.82);
           diffuseColor.rgb = mix(diffuseColor.rgb, granite, rockAmt);
+          rockShare = min(1.0, rockAmt * dot(granite, vec3(0.299, 0.587, 0.114)) / max(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)), 1e-4));
         }
         // Glacier ice (aRock -1..0): serac faces and crevasse walls, the clear ice of render/IceMaterial.
         // Open water (aRock -2..-1, and below -2 how deep it is, 0..1 more): a tarn mirroring the sky,
@@ -949,8 +950,10 @@ export function createSnowMaterial(seed: number, holes?: readonly THREE.Vector4[
           // Snow is white: in shade the blue sky would dye it saturated blue. Pull shade toward its own
           // brightness with only a faint cool tint (sunlit snow keeps the warm low sun).
           float shadeLum = dot(outgoingLight, vec3(0.299, 0.587, 0.114));
-          outgoingLight = mix(outgoingLight, shadeLum * vec3(0.95, 0.99, 1.06), (1.0 - sunlit) * 0.78 * (1.0 - dyed) * (1.0 - rockAmt) * (1.0 - waterAmt));
-          outgoingLight *= mix(vec3(1.0), vec3(2.9, 2.75, 2.6), sandAmt * (1.0 - sunlit)); // (black rock in the shade is lit by the snow round it)
+          outgoingLight = mix(outgoingLight, shadeLum * vec3(0.95, 0.99, 1.06), (1.0 - sunlit) * 0.78 * (1.0 - dyed) * (1.0 - rockShare) * (1.0 - waterAmt));
+          // Black rock in the shade is lit by the snow round it. (Only the rock's own light, and by the sun on the rock alone: taken
+          // from the two mixed, the edge of the snow had a bright blue fringe in the shade and a dark outline in the sun.)
+          if (sandAmt > 0.0) outgoingLight *= mix(vec3(1.0), vec3(2.9, 2.75, 2.6), rockShare * (1.0 - smoothstep(0.01, 0.12, dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114)) * rockShare / sandAmt)));
           float fres = pow(1.0 - ndv, 4.0);
           outgoingLight += vec3(0.07, 0.085, 0.11) * fres * (1.0 - 0.5 * sunlit) * (1.0 - rockAmt * 0.7);
           // Glacier ice: lit through and mirroring, in place of the snow's light.${TERRAIN_ICE.light}
