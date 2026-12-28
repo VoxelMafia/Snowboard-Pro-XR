@@ -3,6 +3,7 @@ import { type HeliPeak, heliPeaks } from '../progress/Progress';
 import { CanyonFace } from './CanyonFace';
 import type { ChunkGenerator, TerrainChunk } from './ChunkGenerator';
 import { characterOf } from './FaceCharacter';
+import { turnLogs } from './FallenLogs';
 import { type Feature, FeaturePlacer, SPAWN_L, SPAWN_S } from './FeaturePlacer';
 import { ForestFace } from './ForestFace';
 import { GlacierFace } from './GlacierFace';
@@ -99,8 +100,18 @@ export class MountainPlacer extends FeaturePlacer {
 
   override lined(k: number, b: number): readonly Feature[] { return super.section(k, b); }
   override section(k: number, b = 0): readonly Feature[] {
-    const base = super.section(k, b), face = this.dressAt(this.bandCenter(b));
-    return face ? face.dress(k, b, base) : base;
+    const base = super.section(k, b), face = this.dressAt(this.bandCenter(b)), laid = face ? face.dress(k, b, base) : base;
+    // (last of all: the walls and the tunnels are laid out round the hits as they were designed)
+    let list = this.turned.get(laid);
+    if (!list) this.turned.set(laid, (list = turnLogs(this, k, b, laid, (s0, s1, l) => this.built(k, b, s0, s1, l))));
+    return list;
+  }
+  private readonly turned = new WeakMap<readonly Feature[], readonly Feature[]>();
+  /** Does a wall or a tunnel stand within a few metres of the line from s0 to s1 at lateral l? */
+  private built(k: number, b: number, s0: number, s1: number, l: number): boolean {
+    for (const w of this.iceWalls(k, b)) if (w.s0 < s1 + 3 && w.s1 > s0 - 3 && w.l0 < l + 3 && w.l1 > l - 3) return true;
+    for (let s = s0; s <= s1; s += 4) if (this.tunnels.onSystem(s, l, 3) || this.tunnels.inClearing(s, l, 3)) return true;
+    return false;
   }
   override iceWalls(k: number, b: number): readonly IceWall[] { return this.dressAt(this.bandCenter(b))?.walls(k, b) ?? NO_WALLS; }
   override sectionReady(k: number, b: number): boolean {
