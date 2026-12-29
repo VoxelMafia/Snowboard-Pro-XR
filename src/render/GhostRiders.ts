@@ -390,18 +390,19 @@ export class GhostRiders {
     l += away * (this.startL + WAIT[this.seat[k]!]![1] - r.l[0]!);
     this.spline.toWorldXZ(s, l, xz);
     pos.set(xz[0]!, lineY, xz[1]!);
-    if (away > 0) {
-      this.gs.probeY = lineY + 1; // the floor it rides, a tunnel's included
-      this.ground.sample(pos.x, pos.z, this.gs);
-      pos.y += (this.gs.height - lineY) * away;
-    }
     // A kicker that was built bigger since: it rides up the lip that is there and onto its landing, never through the snow.
-    const built = away === 0 && !railing && this.builtSnow ? this.builtSnow(s, l) : NaN;
+    const built = !railing && this.builtSnow ? this.builtSnow(s, l) : NaN;
     const down = r.down[i]! > 0.5 || r.down[i + 1]! > 0.5;
     if (fade < 0.05) this.raise[k] = 0;
     this.raise[k]! += ((built === built && (down || built > lineY) ? built - lineY : 0) - this.raise[k]!) * Math.min(1, dt * 7);
     if (built === built) this.raise[k] = Math.max(this.raise[k]!, built - lineY);
-    if (away === 0 && !railing) pos.y = lineY + this.raise[k]!;
+    if (!railing) pos.y = lineY + this.raise[k]!;
+    if (away > 0) {
+      this.gs.probeY = pos.y + 1; // the floor it rides, a tunnel's included
+      this.ground.sample(pos.x, pos.z, this.gs);
+      // (still beside its own line: the snow there may lie higher than the line does)
+      pos.y = Math.max(this.gs.height, pos.y + (this.gs.height - pos.y) * away);
+    }
     // Which way it travels, from this point to the next: the snow (or the rail) under it is square to that.
     const s0 = r.s0 + i * STEP;
     this.spline.toWorldXZ(s0, r.l[i]!, xz);
