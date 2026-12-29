@@ -227,6 +227,19 @@ describe('ghost riders', () => {
     for (let i = 60; i < ys.length; i++) expect(Math.abs(ys[i]! - ys[i - 1]!)).toBeLessThan(0.2);
   });
 
+  // (2026-12-29: there it sank up to 2.6 m into a landing that lies higher now)
+  it('never goes through snow that was built up right below the start either, while it rides over onto its line', () => {
+    const { g } = crew(1, true), over: number[] = [];
+    const lift = (s: number): number => (s > 8 && s < 60 ? 4 * Math.sin(((s - 8) / 52) * Math.PI) : 0); // (the runs of this crew lie up to 2 m over the slope)
+    g.builtSnow = (s) => (lift(s) > 0 ? spline.y(s) + lift(s) : NaN);
+    const inner = g as unknown as { ground: typeof ground; pos: Vector3; place: (...a: unknown[]) => void }, place = inner.place;
+    inner.ground = { sample: (x, z, o) => { ground.sample(x, z, o); o.height += lift(-z); return o; } };
+    inner.place = function (...a) { place.apply(this, a); over.push(this.pos.y - spline.y(-this.pos.z) - lift(-this.pos.z)); };
+    for (let i = 0; i < 480; i++) g.update(1 / 60, 1 / 60, i / 6, origin, true, true);
+    expect(over.length).toBeGreaterThan(300);
+    expect(Math.min(...over)).toBeGreaterThan(-0.05);
+  });
+
   it('is out of sight where the snow of its run is gone, and back behind it', () => {
     const { g } = crew(1, true), seen = { before: 0, over: 0, after: 0 };
     g.open = (s) => s > 60 && s < 80;
