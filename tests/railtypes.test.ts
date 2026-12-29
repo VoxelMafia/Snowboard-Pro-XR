@@ -156,6 +156,45 @@ describe('more rail lines: avalanche fences, pasture fence, ropeway cable', () =
     expect(tried).toBeGreaterThan(10);
   }, 60000);
 
+  it('nobody rides through a wooden fence either, but where riders come down off a jump it lets them through', () => {
+    const { features: fp, ground: terrain } = rideWorld(), solid: Feature[] = [];
+    let open = 0;
+    // (the sunset side's, the glacier's, the canyon's and the forest's)
+    for (const b of [-1, 199, 399, 599]) for (let k = 3; k < 24; k++) for (const c of [b - 1, b, b + 1]) for (const f of fp.section(k, c)) {
+      if (f.look !== 'pasture') continue;
+      const r = fp.railFor(f)!;
+      expect(r.fence).toBe(true);
+      if (r.thick > 0) solid.push(f); else open++;
+    }
+    expect(open).toBeGreaterThan(0); expect(solid.length).toBeGreaterThan(open);
+    expect(solid.some((f) => fp.railFor(f)!.bare)).toBe(true);
+    let tried = 0, met = 0;
+    for (const f of solid) {
+      const r = fp.railFor(f)!, d = Math.hypot(r.dir.x, r.dir.z), ax = -r.dir.z / d, az = r.dir.x / d, mx = (r.a.x + r.b.x) / 2, mz = (r.a.z + r.b.z) / 2;
+      // (a bay that is drifted in is ridden over)
+      if ((r.a.y + r.b.y) / 2 - terrain.sample(mx, mz, { height: 0, normal: new Vector3(), surface: 'powder' }).height < 0.8) continue;
+      tried++;
+      for (const from of [-1, 1]) {
+        const p = new SnowboardPhysics(terrain, ARCADE_PHYSICS, new EventBus<GameEvents>(), fp, fp), input = createInput();
+        p.reset(mx + ax * from * 1.6, mz + az * from * 1.6, -ax * from, -az * from, 8);
+        let through = 0, over = NaN;
+        for (let i = 0; i < 60 && !p.state.crashed && !p.state.rail; i++) {
+          p.step(input, 1 / 120);
+          const x = p.state.position.x - r.a.x, z = p.state.position.z - r.a.z, along = (x * r.dir.x + z * r.dir.z) / d;
+          if (along <= 0 || along >= r.length * d) continue;
+          const past = -(x * ax + z * az) * from;
+          through = Math.max(through, past);
+          if (past > -0.05 && Number.isNaN(over)) over = r.a.y + (r.dir.y * along) / d - p.state.position.y - (p.state.grounded ? p.sinkDistance : 0);
+        }
+        // (where it hangs high over a dip riders pass under it, and off a steep side they fly over it)
+        if (over < 0.36 || over > 1.9) continue;
+        expect(through, `fence at s ${f.s.toFixed(0)} l ${f.lateral.toFixed(0)}, from ${from}`).toBeLessThan(0.1);
+        met++;
+      }
+    }
+    expect(tried).toBeGreaterThan(20); expect(met).toBeGreaterThan(tried);
+  }, 60000);
+
   it('met at a slant a fence of the canyon is scraped along or slid on, never a fall', () => {
     const { features: fp, ground: terrain } = rideWorld();
     let scraped = 0;

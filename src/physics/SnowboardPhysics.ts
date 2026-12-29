@@ -2071,7 +2071,7 @@ export class SnowboardPhysics {
    * and the head) is turned aside around it, never drawn riding through it. Within 0.9 m of its line
    * the rider is eased out sideways, and held at least 0.4 m clear. Higher up the rider cruises under
    * it; lower down the board meets it (a lock, or an ollie over).
-   * A fallen trunk raised off the snow turns a rider aside the same way, by as much more as it is thicker, and so does an avalanche fence.
+   * A fallen trunk raised off the snow turns a rider aside the same way, by as much more as it is thicker, and so does a fence.
    * In the canyon nothing eases anybody round either: who rides into it hits it (Rail.bare).
    */
   private bumpTubes(dt: number): void {
@@ -2103,7 +2103,7 @@ export class SnowboardPhysics {
         const sparks = this.stone.time;
         if (vSide * sgn < 0) {
           // (a fence slants down the slope: met at a slant the board scrapes along its beams, and only met squarely it is hit like rock)
-          const slant = r.surface === 'metal' && !r.solid && Math.abs(vSide) < vh * Math.sin(SCRAPES);
+          const slant = r.fence && Math.abs(vSide) < vh * Math.sin(SCRAPES);
           if (slant) this.scrape(-dz * sgn, dx * sgn, -vSide * sgn); else this.struck(-dz * sgn, dx * sgn, -vSide * sgn, false);
         }
         if (r.surface === 'wood') this.stone.time = sparks;

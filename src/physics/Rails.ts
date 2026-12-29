@@ -27,7 +27,9 @@ export interface Rail {
   surface: RailSurface;
   /** A free-standing steel tube (crazy rails): solid to a body passing at its height, not only a slide. */
   solid: boolean;
-  /** A fallen trunk or an avalanche fence: how much thicker than a tube it is, m. A body passing at its height is turned aside by it too (0: nothing to run into). */
+  /** An avalanche fence or a wooden one: met at a slant a body scrapes along it. */
+  fence: boolean;
+  /** A fallen trunk or a fence: how much thicker than a tube it is, m. A body passing at its height is turned aside by it too (0: nothing to run into). */
   thick: number;
   /** Nothing eases a rider round it: who rides into it hits it (the canyon). */
   bare: boolean;
@@ -58,7 +60,7 @@ export function makeRail(id: number, kind: 'rail' | 'box', a: Vector3, b: Vector
     length,
     friction: kind === 'box' ? 0.07 : 0.045,
     capture: kind === 'box' ? 0.4 : 0.28,
-    line: 0, piece: 0, pieces: 1, next: null, prev: null, surface: 'metal', solid: false, bare: false, thick: 0,
+    line: 0, piece: 0, pieces: 1, next: null, prev: null, surface: 'metal', solid: false, fence: false, bare: false, thick: 0,
   };
 }
 
