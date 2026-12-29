@@ -159,7 +159,9 @@ const TUBE_BEND = 0.22;
 const TRUNK = 0.12;
 /** The steel grate of an avalanche fence leans back below the beam the board slides on: by so much it is thicker than a tube, m. */
 const GRATE = 0.1;
-/** What riders come flying off, and how far past its lip and beyond its edges a canyon's fence would be in their way, m. */
+/** The posts and the round top rail of a wooden fence are thicker than a tube by so much, m. */
+const POSTS = 0.05;
+/** What riders come flying off, and how far past its lip and beyond its edges a fence would be in their way, m. */
 const JUMPS: ReadonlySet<FeatureKind> = new Set<FeatureKind>(['tabletop', 'stepDown', 'stepUp', 'hip', 'crevasse', 'cliff', 'rockBand', 'windLip']), LANDS = 110, LANDS_BESIDE = 6;
 export const PROP_RADIUS = 0.9;
 /** No tree and no ice block stands straight above a backcountry kicker's run-in for so far, nor straight below its landing (the big ones carry a fast rider past it), so far to either side of its middle, m. */
@@ -2821,7 +2823,7 @@ export class FeaturePlacer implements RailProvider {
     return NaN;
   }
 
-  /** Does a bay of fence stand where riders come down off a jump? (There the canyon's lets them through: nobody has the time to go round it.) */
+  /** Does a bay of fence stand where riders come down off a jump? (There a wooden one, and the canyon's of steel, lets them through: nobody has the time to go round it.) */
   private inLanding(f: Feature): boolean {
     const b = this.bandOf(f.lateral), k = Math.floor(f.s / this.sectionLength);
     for (let q = Math.max(1, k - 1); q <= k; q++) for (const g of this.lined(q, b)) {
@@ -3198,7 +3200,9 @@ export class FeaturePlacer implements RailProvider {
       rail.solid = look === 'tubeOrange' || look === 'tubePurple';
       if (look === 'trunk') rail.thick = TRUNK;
       rail.bare = this.sandy(ps[i]!.lateral);
+      rail.fence = look === 'avyFence' || look === 'pasture';
       if (look === 'avyFence' && !(rail.bare && this.inLanding(ps[i]!))) rail.thick = GRATE;
+      if (look === 'pasture' && !this.inLanding(ps[i]!)) rail.thick = POSTS;
       if (look === 'cable' && (i === 0 || ps[i]!.topEnd > 5)) {
         let foot = Infinity;
         const flat = Math.hypot(rail.dir.x, rail.dir.z), dx = rail.dir.x / flat, dz = rail.dir.z / flat, at = this.w;
